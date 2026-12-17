@@ -39,12 +39,12 @@ P1/P2 remain pending until P0 release gates pass. Use ARTEMIS exploration before
 - Reconciliation uses consistent reads and version-conditioned writes. It releases whole unpicked reservations first and preserves transit custody during reallocations. Stale pending handovers require coordinator resolution before another proposal.
 - DynamoDB Local integration consumed a real demand-stream record and replayed it. The plan stayed at 10 for A and 30 for B with 40 in transit. The custody suite verifies partial handovers, duplicate confirmation, stale handover, return and access rules.
 
-### Milestone 4 integration and review
+### Milestone 4 complete locally
 
 - Added scoped mission detail, receipt history, dashboard and activity. Lab creates a fresh isolated workspace, races the domain service, waits on normal reconciliation, delivers through real receipt operations and verifies replay and integrity.
 - The local Lab integration completed all 40 deliveries and verified that pilot stock stayed at 50 available. Transaction review led to scope checks on cancellation and reassignment, bounded Lab action leases, paged receipt history, and explicit exception reporting.
-- Flutter role workflows build for web and Android. Manually checked sign-in at 360 and 1280 pixels in Chrome and sign-in-to-reset navigation on the ARM64 emulator. Production sign-in and authenticated UI flows are pending.
-- Client review identified role action and routing mismatches and the need to recover ambiguous writes after a dialog closes. Final fixes are in progress.
+- Completed client review fixes: restricted coordinator pickup actions, fixed shelter back navigation, persisted ambiguous writes per identity and workspace in `flutter_secure_storage` with `expectedUserId`/`expectedScope` retry guards, moved `PageFrame` scrolling inside `ShellRoute` routes to prevent `Navigator` layout overflows, and surfaced shelter names and plan/exception alerts in mission views.
+- Verified Flutter with `dart format`, `flutter analyze`, 13 unit and widget tests in `app/test/`, `flutter build web`, and `flutter build apk --debug` (Flutter 3.41.9). Production sign-in and authenticated end-to-end UI flows remain pending AWS deployment.
 
 ### Milestone 5 release preparation
 

@@ -38,9 +38,10 @@ non-hash URL strategy. Unconfigured builds show a setup screen.
 - Catalog and detail views refresh every ten seconds while foregrounded, with
   a longer retry interval after errors. Failed refreshes mark data stale and
   disable actions.
-- Writes use version checks and UUID idempotency keys. An uncertain response
-  retains the original request and key while its confirmation dialog remains
-  open. Retry in that dialog to establish the outcome.
+- Writes use version checks and UUID idempotency keys. Uncertain writes are
+  persisted per identity and workspace in secure storage before the request is
+  sent, so they can be retried with the original payload and key in the dialog
+  or later from **My profile**.
 
 The client requires a configured backend. No operational data or credentials
 are embedded. Lab navigation is available to coordinators with the
@@ -62,5 +63,6 @@ challenges are not implemented.
 
 ## Verification
 
-`flutter analyze` and `flutter build web` passed locally with Flutter 3.41.9.
-No UI tests were authored in this milestone.
+`flutter analyze`, `flutter test` (13 unit and widget tests covering durable retry
+recovery, identity/scope guards, role routing, and custody UI), `flutter build web`,
+and `flutter build apk --debug` passed locally with Flutter 3.41.9.
