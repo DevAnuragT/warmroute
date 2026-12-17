@@ -551,7 +551,7 @@ class _OfferProximityTile extends ConsumerWidget {
                   icon: const Icon(Icons.directions_outlined, size: 18),
                   label: Text(s.directions),
                 ),
-                FilledButton.tonal(
+                FilledButton(
                   onPressed: () => context.go(
                     '/volunteer/offer/${Uri.encodeComponent(offer['bundleId'].toString())}?shelterId=${Uri.encodeQueryComponent(sh['shelterId'].toString())}',
                     extra: offer,
