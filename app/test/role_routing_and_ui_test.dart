@@ -35,6 +35,7 @@ Json missionPayload({
 }) => {
   'missionId': 'm-1',
   'status': status,
+  'expiresAt': status == 'RESERVED' ? '2026-12-17T13:00:00Z' : null,
   'itemType': 'BLANKET',
   'initialQty': 40,
   'remainingCargo': status == 'RESERVED' ? 0 : 40,
@@ -272,6 +273,10 @@ void main() {
 
       expect(find.text('Cancel reservation'), findsOneWidget);
       expect(find.text('Confirm physical pickup'), findsNothing);
+      expect(
+        find.textContaining('Reservation expires · 2026-12-17T13:00:00Z'),
+        findsOneWidget,
+      );
       expect(
         find.textContaining('Green Park Hub · Block A, Green Park'),
         findsOneWidget,

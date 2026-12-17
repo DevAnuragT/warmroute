@@ -587,6 +587,7 @@ Resources:
       ReservedConcurrentExecutions: !If [HasReconcileConcurrency, !Ref ReconcileConcurrency, !Ref 'AWS::NoValue']
       Environment:
         Variables:
+          PILOT_SCOPE: !Ref PilotScope
           TABLE_USERS: !Ref UsersTable
           TABLE_COLLECTIONPOINTS: !Ref CollectionPointsTable
           TABLE_SHELTERS: !Ref SheltersTable
@@ -631,6 +632,7 @@ Resources:
                 - !GetAtt SheltersTable.Arn
                 - !GetAtt DemandsTable.Arn
                 - !GetAtt CommitmentsTable.Arn
+                - !GetAtt MissionsTable.Arn
             - Sid: CheckReconciliationInputs
               Effect: Allow
               Action: dynamodb:ConditionCheckItem
@@ -662,6 +664,11 @@ Resources:
             FunctionResponseTypes: [ReportBatchItemFailures]
             MaximumRecordAgeInSeconds: 3600
             MaximumRetryAttempts: 10
+        ReservationExpiry:
+          Type: Schedule
+          Properties:
+            Schedule: rate(5 minutes)
+            Enabled: true
 
   ReconcileLogGroup:
     Type: AWS::Logs::LogGroup

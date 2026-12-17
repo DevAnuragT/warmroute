@@ -126,7 +126,7 @@ func (s Service) preparePickup(ctx context.Context, scope string, before domain.
 		return mutation.Change{}, errors.New("reservation stock or commitment mismatch")
 	}
 	after := before
-	after.Status, after.RemainingCargo = domain.InTransit, before.InitialQty
+	after.Status, after.ExpiresAt, after.RemainingCargo = domain.InTransit, "", before.InitialQty
 	after.Version++
 	after.UpdatedAt = now
 	after.SetIndexes(scope)

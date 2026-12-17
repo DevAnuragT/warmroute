@@ -95,7 +95,7 @@ func (tx *change) cancel(ctx context.Context, store repository.Store) error {
 	advance(&b.Versioned, tx.now)
 	advance(&stock.Versioned, tx.now)
 	tx.writes = append(tx.writes, replace(bk, b, b.Version-1), replace(ak, stock, stock.Version-1))
-	m.Status, m.Stops = domain.Cancelled, []domain.Stop{}
+	m.Status, m.ExpiresAt, m.Stops = domain.Cancelled, "", []domain.Stop{}
 	return nil
 }
 

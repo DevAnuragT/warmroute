@@ -66,7 +66,8 @@ func (s Reservations) execute(ctx context.Context, actor domain.Actor, action, r
 			return result, nil
 		}
 
-		tx := reservation{store: s.Store, actor: actor, now: domain.SortTime(time.Now())}
+		nowTime := time.Now().UTC()
+		tx := reservation{store: s.Store, actor: actor, now: domain.SortTime(nowTime), clock: nowTime}
 		err := prepare(&tx)
 		if err == nil {
 			// One last read above classifies a lost race even after the
@@ -159,12 +160,14 @@ func (tx *reservation) commit(ctx context.Context, action, correlationID string,
 	result := domain.IdempotencyResult{
 		CanonicalPayloadHash: hash, StatusCode: status, Response: string(response), CreatedAt: tx.now,
 	}
+	if resultKey.PK != "" {
+		tx.writes = append(tx.writes, create(resultKey, result))
+	}
 	tx.writes = append(tx.writes,
 		replace(key(repository.Bundles, pointPK, b.BundleID), b, tx.bundle.Version),
 		replace(key(repository.Batches, pointPK, b.BatchID), batch, tx.batch.Version),
 		replace(key(repository.Demands, scope, demand.ShelterID+"#"+b.ItemType), demand, tx.demand.Version),
 		create(key(repository.InventoryEvents, scope, tx.now+"#"+event.EventID), event),
-		create(resultKey, result),
 	)
 	return result, tx.store.Transact(ctx, tx.writes)
 }

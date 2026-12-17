@@ -152,6 +152,7 @@ type Mission struct {
 	DeliveredQty        int64             `json:"deliveredQty"`
 	ReturnedQty         int64             `json:"returnedQty"`
 	Status              string            `json:"status"`
+	ExpiresAt           string            `json:"expiresAt,omitempty"`
 	PlanVersion         int64             `json:"planVersion"`
 	AcknowledgedVersion int64             `json:"acknowledgedVersion"`
 	Stops               []Stop            `json:"stops"`

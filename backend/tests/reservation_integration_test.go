@@ -20,6 +20,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
 	"warmroute/backend/internal/auth"
+	"warmroute/backend/internal/custody"
 	"warmroute/backend/internal/domain"
 	"warmroute/backend/internal/repository"
 	"warmroute/backend/internal/seed"
@@ -350,4 +351,82 @@ func createTables(t *testing.T, ctx context.Context, client *dynamodb.Client) ma
 		tables[table] = name
 	}
 	return tables
+}
+
+func TestReservationExpiryAndPickupRace(t *testing.T) {
+	ctx, client := localDynamo(t)
+	tables := createTables(t, ctx, client)
+	store := repository.NewDynamo(client, tables)
+	const scope = "south-delhi#expiry"
+	subjects := seed.Subjects{
+		Coordinator: uuid(1), Volunteer: uuid(2), SecondVolunteer: uuid(3), ShelterManager: uuid(4),
+	}
+	if err := seed.Pilot(ctx, store, scope, subjects); err != nil {
+		t.Fatal(err)
+	}
+	res := service.Reservations{Store: store, TTL: 5 * time.Minute}
+	api := transport.API{
+		Membership:   auth.Membership{Store: store, Scope: scope},
+		Reservations: res,
+		Custody:      custody.Service{Store: store},
+	}
+
+	claim40 := invoke(ctx, api, "POST /v1/missions/claim", subjects.Volunteer, "access", uuid(10), "",
+		fmt.Sprintf(`{"pointId":%q,"bundleId":%q,"shelterId":%q,"expectedBundleVersion":1}`, seed.PointID, seed.PrimaryBundleID, seed.PrimaryShelterID))
+	if claim40.StatusCode != 201 {
+		t.Fatalf("claim40 failed: %d %s", claim40.StatusCode, claim40.Body)
+	}
+	var m40 domain.Mission
+	if err := json.Unmarshal([]byte(claim40.Body), &m40); err != nil || m40.ExpiresAt == "" {
+		t.Fatalf("expected expiresAt on claim40: %s err=%v", claim40.Body, err)
+	}
+
+	claim10 := invoke(ctx, api, "POST /v1/missions/claim", subjects.SecondVolunteer, "access", uuid(11), "",
+		fmt.Sprintf(`{"pointId":%q,"bundleId":%q,"shelterId":%q,"expectedBundleVersion":1}`, seed.PointID, seed.SmallBundleID, seed.AlternativeShelterID))
+	if claim10.StatusCode != 201 {
+		t.Fatalf("claim10 failed: %d %s", claim10.StatusCode, claim10.Body)
+	}
+	var m10 domain.Mission
+	if err := json.Unmarshal([]byte(claim10.Body), &m10); err != nil {
+		t.Fatal(err)
+	}
+
+	// Race pickup of m40 against expiry sweep of the scope.
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	var pickupResp events.APIGatewayV2HTTPResponse
+	var expiredCount int
+	var expireErr error
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		<-start
+		pickupResp = invoke(ctx, api, "POST /v1/missions/{id}/pickup", subjects.Volunteer, "access", uuid(12), m40.MissionID, `{"expectedVersion":1}`)
+	}()
+	go func() {
+		defer wg.Done()
+		<-start
+		expiredCount, expireErr = res.ExpireScope(ctx, scope, store, time.Now().UTC().Add(10*time.Minute), "corr-race")
+	}()
+	close(start)
+	wg.Wait()
+	if expireErr != nil {
+		t.Fatalf("expire error: %v", expireErr)
+	}
+
+	var batch domain.Batch
+	if err := store.Get(ctx, repository.Key{Table: repository.Batches, PK: scope + "#" + seed.PointID, SK: seed.BatchID}, &batch); err != nil {
+		t.Fatal(err)
+	}
+	if pickupResp.StatusCode == 200 {
+		// Pickup won m40 (40 inTransit), expiry released m10 (10 available).
+		if expiredCount != 1 || batch.Available != 10 || batch.Reserved != 0 || batch.InTransit != 40 {
+			t.Fatalf("pickup-won mismatch: expired=%d batch=%+v", expiredCount, batch)
+		}
+	} else {
+		// Expiry won both m40 and m10 (50 available).
+		if pickupResp.StatusCode != 409 || expiredCount != 2 || batch.Available != 50 || batch.Reserved != 0 || batch.InTransit != 0 {
+			t.Fatalf("expiry-won mismatch: pickup=%d %s expired=%d batch=%+v", pickupResp.StatusCode, pickupResp.Body, expiredCount, batch)
+		}
+	}
 }

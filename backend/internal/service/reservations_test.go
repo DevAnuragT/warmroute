@@ -164,7 +164,7 @@ func TestContention(t *testing.T) {
 				}
 				return repository.ErrConflict
 			}
-			_, err := (Reservations{store}).Claim(t.Context(), actor, offer, requestID, "trace")
+			_, err := (Reservations{Store: store}).Claim(t.Context(), actor, offer, requestID, "trace")
 			problem(t, err, tc.status, tc.code)
 			if store.writes != tc.attempts || strings.Contains(err.Error(), "private") {
 				t.Fatalf("attempts %d error %v", store.writes, err)
@@ -175,7 +175,7 @@ func TestContention(t *testing.T) {
 
 func TestValidationAndCustody(t *testing.T) {
 	store, actor := fixture(t)
-	s := Reservations{store}
+	s := Reservations{Store: store}
 	for _, id := range []string{"", "x#y", "x/y", " ", "a\nb"} {
 		bad := offer
 		bad.PointID = id
@@ -210,7 +210,7 @@ func TestClaimWonBetweenStockAndDemandReads(t *testing.T) {
 	} {
 		t.Run(bundleID, func(t *testing.T) {
 			store, actor := fixture(t)
-			s := Reservations{store}
+			s := Reservations{Store: store}
 			store.beforeRead = func(k repository.Key) {
 				if k.Table != repository.Demands {
 					return

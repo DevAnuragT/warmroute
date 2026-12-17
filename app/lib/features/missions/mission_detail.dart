@@ -328,6 +328,13 @@ class MissionDetail extends ConsumerWidget {
                     'Remaining ${m['remainingCargo']} · Delivered ${m['deliveredQty']} · Returned ${m['returnedQty']}',
                   ),
                   Text('Plan $plan · Acknowledged ${m['acknowledgedVersion']}'),
+                  if (m['status'] == 'RESERVED' &&
+                      m['expiresAt'] != null &&
+                      m['expiresAt'].toString().isNotEmpty)
+                    Text(
+                      '${str.t('Reservation expires', 'आरक्षण समाप्ति')} · ${m['expiresAt']}',
+                      style: TextStyle(color: mutedColor(context)),
+                    ),
                 ],
               ),
             ),

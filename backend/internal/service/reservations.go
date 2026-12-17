@@ -5,14 +5,18 @@ import (
 	"context"
 	"crypto/rand"
 	"slices"
+	"time"
 
 	"warmroute/backend/internal/auth"
 	"warmroute/backend/internal/domain"
 	"warmroute/backend/internal/repository"
 )
 
+const DefaultReservationTTL = 30 * time.Minute
+
 type Reservations struct {
 	Store repository.Store
+	TTL   time.Duration
 }
 
 type ClaimRequest struct {
@@ -49,8 +53,12 @@ func (s Reservations) Claim(ctx context.Context, actor domain.Actor, req ClaimRe
 		return failure(correlationID, forbidden())
 	}
 	missionID, stopID := rand.Text(), rand.Text()
+	ttl := s.TTL
+	if ttl <= 0 {
+		ttl = DefaultReservationTTL
+	}
 	return s.execute(ctx, actor, "CLAIM", requestID, correlationID, req, func(tx *reservation) error {
-		return tx.claim(ctx, req, missionID, stopID)
+		return tx.claim(ctx, req, missionID, stopID, ttl)
 	})
 }
 
@@ -76,6 +84,7 @@ type reservation struct {
 	store  repository.Store
 	actor  domain.Actor
 	now    string
+	clock  time.Time
 	writes []repository.Write
 
 	bundle  domain.Bundle
@@ -84,7 +93,7 @@ type reservation struct {
 	mission domain.Mission
 }
 
-func (tx *reservation) claim(ctx context.Context, req ClaimRequest, missionID, stopID string) error {
+func (tx *reservation) claim(ctx context.Context, req ClaimRequest, missionID, stopID string, ttl time.Duration) error {
 	scope := tx.actor.Scope
 	pointKey := key(repository.CollectionPoints, scope, req.PointID)
 	shelterKey := key(repository.Shelters, scope, req.ShelterID)
@@ -130,6 +139,7 @@ func (tx *reservation) claim(ctx context.Context, req ClaimRequest, missionID, s
 		Versioned: v, MissionID: missionID, VolunteerID: tx.actor.User.UserID,
 		PointID: b.PointID, BatchID: b.BatchID, BundleID: b.BundleID,
 		ItemType: b.ItemType, InitialQty: b.Quantity, Status: domain.Reserved,
+		ExpiresAt: domain.SortTime(tx.clock.Add(ttl)),
 		PlanVersion: 1, AcknowledgedVersion: 1,
 		Stops: []domain.Stop{{StopID: stopID, ShelterID: d.ShelterID, RemainingQty: b.Quantity}},
 	}
@@ -150,6 +160,11 @@ func (tx *reservation) cancel(ctx context.Context, missionID string, expected in
 	if m.Version != expected {
 		return stale(m.Version)
 	}
+	return tx.releaseReservation(ctx, missionID)
+}
+
+func (tx *reservation) releaseReservation(ctx context.Context, missionID string) error {
+	m := &tx.mission
 	if m.Status != domain.Reserved {
 		return conflict("INVALID_TRANSITION", "Only a reservation awaiting pickup can be cancelled.")
 	}
@@ -183,6 +198,7 @@ func (tx *reservation) cancel(ctx context.Context, missionID string, expected in
 
 	tx.writes = append(tx.writes, repository.Write{Key: tx.commitmentKey(), Action: repository.Delete, Version: c.Version})
 	m.Status = domain.Cancelled
+	m.ExpiresAt = ""
 	m.Stops[0].RemainingQty = 0
 	m.Version++
 	m.UpdatedAt = tx.now

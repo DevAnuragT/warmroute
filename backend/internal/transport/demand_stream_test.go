@@ -2,13 +2,16 @@ package transport
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-lambda-go/events"
 
 	"warmroute/backend/internal/domain"
+	"warmroute/backend/internal/repository"
 )
 
 type tracksDemand struct{ calls []string }
@@ -47,5 +50,58 @@ func TestDemandStreamPartialFailures(t *testing.T) {
 	want := []events.DynamoDBBatchItemFailure{{ItemIdentifier: "100"}, {ItemIdentifier: "102"}}
 	if err != nil || !slices.Equal(result.BatchItemFailures, want) || !slices.Equal(called.calls, []string{"failed", "ok"}) {
 		t.Fatalf("expected only failed sequences, response=%+v calls=%v err=%v", result, called.calls, err)
+	}
+}
+
+type tracksExpiry struct {
+	scopes []string
+	corr   []string
+}
+
+func (e *tracksExpiry) ExpireScope(_ context.Context, scope string, _ repository.Queryer, _ time.Time, correlationID string) (int, error) {
+	e.scopes = append(e.scopes, scope)
+	e.corr = append(e.corr, correlationID)
+	return 2, nil
+}
+
+func TestWorkerDispatchesStreamAndScheduleEvents(t *testing.T) {
+	demand := &tracksDemand{}
+	expiry := &tracksExpiry{}
+	w := Worker{
+		Scope:  "south-delhi#demo",
+		Stream: DemandStream{Engine: demand},
+		Expiry: expiry,
+	}
+
+	rawSchedule := []byte(`{"id":"evt-123","source":"aws.events","detail-type":"Scheduled Event","time":"2026-12-17T12:30:00Z"}`)
+	res, err := w.Handle(context.Background(), rawSchedule)
+	if err != nil || len(expiry.scopes) != 1 || expiry.scopes[0] != "south-delhi#demo" || expiry.corr[0] != "evt-123" {
+		t.Fatalf("unexpected schedule dispatch: res=%+v err=%v expiry=%+v", res, err, expiry)
+	}
+
+	rawStream, err := json.Marshal(events.DynamoDBEvent{
+		Records: []events.DynamoDBEventRecord{{
+			EventName: "INSERT",
+			EventID:   "ddb-1",
+			Change: events.DynamoDBStreamRecord{
+				SequenceNumber: "1",
+				Keys: map[string]events.DynamoDBAttributeValue{
+					"pk": events.NewStringAttribute("south-delhi#demo"),
+					"sk": events.NewStringAttribute("aiims#" + domain.Blanket),
+				},
+				NewImage: map[string]events.DynamoDBAttributeValue{
+					"needRevision":    events.NewNumberAttribute("2"),
+					"committed":       events.NewNumberAttribute("40"),
+					"outstandingNeed": events.NewNumberAttribute("10"),
+					"reconcileStatus": events.NewStringAttribute(domain.Pending),
+				},
+			},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Handle(context.Background(), rawStream); err != nil || !slices.Equal(demand.calls, []string{"aiims"}) {
+		t.Fatalf("unexpected stream dispatch: calls=%v err=%v", demand.calls, err)
 	}
 }
