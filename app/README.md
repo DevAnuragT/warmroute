@@ -1,0 +1,66 @@
+# WarmRoute Flutter
+
+Android and web client for the South Delhi winter relief workspace.
+
+## Run
+
+Install Flutter stable with Dart 3.11 or later. From `app/` run
+
+```sh
+flutter pub get
+flutter run -d chrome \
+  --dart-define=COGNITO_USER_POOL_ID="$COGNITO_USER_POOL_ID" \
+  --dart-define=COGNITO_CLIENT_ID="$COGNITO_CLIENT_ID" \
+  --dart-define=API_BASE_URL="$API_BASE_URL"
+```
+
+Set the three shell variables to your pool ID, public app client ID and HTTPS API URL before running.
+Use `flutter devices` to select an Android device and replace `chrome` with its ID.
+For hosting, use the same defines with `flutter build web`. The API URL includes
+`/v1`. Values are public build configuration. Never include client secrets or AWS
+credentials. The Cognito app client must allow SRP and refresh tokens. Accounts
+must be provisioned and approved in the backend workspace. Password recovery
+requires a verified recovery email and Cognito delivery configuration. Configure
+API CORS for the web origin and Authorization, Content-Type and Idempotency-Key.
+For web path-based hosting, route unknown paths to index.html if using a
+non-hash URL strategy. Unconfigured builds show a setup screen.
+
+## Workflows
+
+- Cognito sign in, password reset, session restore and sign out. The backend
+  profile determines role and workspace access.
+- Responsive role navigation, forest/orange theme and profile.
+- Volunteer offers, claim, mission history, pickup, cancellation, revised
+  plans, acknowledgement and receipt requests.
+- Shelter demand editing, incoming deliveries and physical receipt confirmation.
+- Coordinator dashboard, inventory and directory management, donation forms,
+  mission exceptions, physical returns, activity and the isolated Operations Lab.
+- Catalog and detail views refresh every ten seconds while foregrounded, with
+  a longer retry interval after errors. Failed refreshes mark data stale and
+  disable actions.
+- Writes use version checks and UUID idempotency keys. An uncertain response
+  retains the original request and key while its confirmation dialog remains
+  open. Retry in that dialog to establish the outcome.
+
+The client requires a configured backend. No operational data or credentials
+are embedded. Lab navigation is available to coordinators with the
+`labEnabled` entitlement. Live Cognito and deployed API behavior require
+environment-specific verification. MFA enrollment and advanced sign-in
+challenges are not implemented.
+
+## Screen ownership
+
+| Location | Work |
+| --- | --- |
+| `lib/features/missions/` | Offers, claim, custody detail and mission history |
+| `lib/features/inventory/` | Point and donation forms, custody views |
+| `lib/features/shelters/` | Directory and demand forms |
+| `lib/features/dashboard/` | Coordinator dashboard and activity |
+| `lib/features/lab/` | Isolated Operations Lab |
+| `lib/app/` | Routes, navigation, shared components and write dialogs |
+| `lib/core/` | API, configuration and foreground polling |
+
+## Verification
+
+`flutter analyze` and `flutter build web` passed locally with Flutter 3.41.9.
+No UI tests were authored in this milestone.

@@ -1,0 +1,675 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: WarmRoute pilot API and scoped storage
+
+Parameters:
+  PilotScope:
+    Type: String
+    Description: Approved organization and workspace, separated by #.
+    AllowedPattern: '[A-Za-z0-9_-]{1,64}#(?!lab_)[A-Za-z0-9_-]{1,64}'
+  WebOrigin:
+    Type: String
+    Default: http://localhost:3000
+    Description: Exact approved web origin without a trailing slash.
+    AllowedPattern: 'https?://[A-Za-z0-9.-]+(:[0-9]+)?'
+  ApiConcurrency:
+    Type: Number
+    Default: 10
+    MinValue: 1
+    MaxValue: 50
+
+Resources:
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: verified_email
+            Priority: 1
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 12
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref UserPool
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_USER_PASSWORD_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+      PreventUserExistenceErrors: ENABLED
+
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins:
+          - !Ref WebOrigin
+        AllowMethods: [GET, POST, PATCH, OPTIONS]
+        AllowHeaders: [Authorization, Content-Type, Idempotency-Key]
+      Auth:
+        DefaultAuthorizer: CognitoJwt
+        Authorizers:
+          CognitoJwt:
+            IdentitySource: '$request.header.Authorization'
+            JwtConfiguration:
+              issuer: !Sub 'https://cognito-idp.${AWS::Region}.${AWS::URLSuffix}/${UserPool}'
+              audience:
+                - !Ref UserPoolClient
+
+  UsersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+
+  CollectionPointsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+
+  SheltersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+
+  BatchesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+
+  BundlesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+        - AttributeName: byStatusPk
+          AttributeType: S
+        - AttributeName: byStatusSk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: ByStatus
+          KeySchema:
+            - AttributeName: byStatusPk
+              KeyType: HASH
+            - AttributeName: byStatusSk
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+
+  DemandsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      StreamSpecification:
+        StreamViewType: NEW_AND_OLD_IMAGES
+
+  MissionsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+        - AttributeName: byVolunteerPk
+          AttributeType: S
+        - AttributeName: byVolunteerSk
+          AttributeType: S
+        - AttributeName: byStatusPk
+          AttributeType: S
+        - AttributeName: byStatusSk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: ByVolunteer
+          KeySchema:
+            - AttributeName: byVolunteerPk
+              KeyType: HASH
+            - AttributeName: byVolunteerSk
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: ByStatus
+          KeySchema:
+            - AttributeName: byStatusPk
+              KeyType: HASH
+            - AttributeName: byStatusSk
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+
+  CommitmentsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+
+  ReceiptsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+
+  InventoryEventsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+
+  IdempotencyTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+
+
+  WarmRouteApiFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: makefile
+    Properties:
+      CodeUri: ../backend
+      Runtime: provided.al2023
+      Handler: bootstrap
+      Architectures: [arm64]
+      MemorySize: 256
+      Timeout: 15
+      ReservedConcurrentExecutions: !Ref ApiConcurrency
+      Environment:
+        Variables:
+          PILOT_SCOPE: !Ref PilotScope
+          TABLE_USERS: !Ref UsersTable
+          TABLE_COLLECTIONPOINTS: !Ref CollectionPointsTable
+          TABLE_SHELTERS: !Ref SheltersTable
+          TABLE_BATCHES: !Ref BatchesTable
+          TABLE_BUNDLES: !Ref BundlesTable
+          TABLE_DEMANDS: !Ref DemandsTable
+          TABLE_MISSIONS: !Ref MissionsTable
+          TABLE_COMMITMENTS: !Ref CommitmentsTable
+          TABLE_RECEIPTS: !Ref ReceiptsTable
+          TABLE_INVENTORYEVENTS: !Ref InventoryEventsTable
+          TABLE_IDEMPOTENCY: !Ref IdempotencyTable
+
+      Policies:
+        - Statement:
+            - Sid: ReadAndCheckPilotRecords
+              Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:ConditionCheckItem
+              Resource:
+                - !GetAtt UsersTable.Arn
+                - !GetAtt CollectionPointsTable.Arn
+                - !GetAtt SheltersTable.Arn
+                - !GetAtt BatchesTable.Arn
+                - !GetAtt BundlesTable.Arn
+                - !GetAtt DemandsTable.Arn
+                - !GetAtt MissionsTable.Arn
+                - !GetAtt CommitmentsTable.Arn
+                - !GetAtt ReceiptsTable.Arn
+                - !GetAtt IdempotencyTable.Arn
+            - Sid: QueryPilotCatalog
+              Effect: Allow
+              Action: dynamodb:Query
+              Resource:
+                - !GetAtt CollectionPointsTable.Arn
+                - !GetAtt SheltersTable.Arn
+                - !GetAtt BatchesTable.Arn
+                - !GetAtt BundlesTable.Arn
+                - !GetAtt DemandsTable.Arn
+                - !GetAtt CommitmentsTable.Arn
+                - !GetAtt MissionsTable.Arn
+                - !GetAtt ReceiptsTable.Arn
+                - !GetAtt InventoryEventsTable.Arn
+            - Sid: WritePilotMutationRecords
+              Effect: Allow
+              Action:
+                - dynamodb:PutItem
+              Resource:
+                - !GetAtt BatchesTable.Arn
+                - !GetAtt BundlesTable.Arn
+                - !GetAtt DemandsTable.Arn
+                - !GetAtt MissionsTable.Arn
+                - !GetAtt CommitmentsTable.Arn
+                - !GetAtt CollectionPointsTable.Arn
+                - !GetAtt SheltersTable.Arn
+                - !GetAtt InventoryEventsTable.Arn
+                - !GetAtt IdempotencyTable.Arn
+                - !GetAtt ReceiptsTable.Arn
+            - Sid: CreateIsolatedLabIdentities
+              Effect: Allow
+              Action: dynamodb:PutItem
+              Resource: !GetAtt UsersTable.Arn
+              Condition:
+                ForAllValues:StringLike:
+                  dynamodb:LeadingKeys:
+                    - !Sub
+                      - '${Org}#lab_*'
+                      - Org: !Select [0, !Split ['#', !Ref PilotScope]]
+                'Null':
+                  dynamodb:LeadingKeys: 'false'
+            - Sid: RemoveCancelledCommitment
+              Effect: Allow
+              Action:
+                - dynamodb:DeleteItem
+              Resource: !GetAtt CommitmentsTable.Arn
+      Events:
+        Me:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/me
+            Method: GET
+        Claim:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/missions/claim
+            Method: POST
+        Cancel:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/missions/{id}/cancel
+            Method: POST
+
+        CollectionPoints:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/collection-points
+            Method: GET
+        CreateCollectionPoint:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/collection-points
+            Method: POST
+        EditCollectionPoint:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/collection-points/{id}
+            Method: PATCH
+        Shelters:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/shelters
+            Method: GET
+        CreateShelter:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/shelters
+            Method: POST
+        EditShelter:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/shelters/{id}
+            Method: PATCH
+        EditDemand:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/shelters/{id}/demand
+            Method: PATCH
+        Inventory:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/inventory
+            Method: GET
+        AddDonation:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/inventory/donations
+            Method: POST
+        Offers:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/offers
+            Method: GET
+
+        Reassign:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/missions/{id}/reassign
+            Method: POST
+        RepairDemand:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/shelters/{id}/reconcile
+            Method: POST
+
+        Missions:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/missions
+            Method: GET
+
+        Mission:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/missions/{id}
+            Method: GET
+
+        Pickup:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/missions/{id}/pickup
+            Method: POST
+
+        Acknowledge:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/missions/{id}/acknowledge
+            Method: POST
+
+        Events:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/events
+            Method: GET
+
+        Dashboard:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/dashboard
+            Method: GET
+
+        ProposeReceipt:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/missions/{id}/receipts
+            Method: POST
+
+        ConfirmReceipt:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/missions/{id}/receipts/{receiptId}/confirm
+            Method: POST
+
+        ReturnCargo:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/missions/{id}/return
+            Method: POST
+
+        ResolveReceipt:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/missions/{id}/resolve-receipt
+            Method: POST
+
+        RecordException:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/missions/{id}/exceptions
+            Method: POST
+
+        CreateLabRun:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/lab/runs
+            Method: POST
+
+        GetLabRun:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/lab/runs/{id}
+            Method: GET
+
+        LabAction:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/lab/runs/{id}/actions
+            Method: POST
+
+        ReceiptHistory:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/missions/{id}/receipts
+            Method: GET
+
+  WarmRouteReconcileFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: makefile
+    Properties:
+      CodeUri: ../backend
+      Runtime: provided.al2023
+      Handler: bootstrap
+      Architectures: [arm64]
+      MemorySize: 256
+      Timeout: 60
+      ReservedConcurrentExecutions: 2
+      Environment:
+        Variables:
+          TABLE_USERS: !Ref UsersTable
+          TABLE_COLLECTIONPOINTS: !Ref CollectionPointsTable
+          TABLE_SHELTERS: !Ref SheltersTable
+          TABLE_BATCHES: !Ref BatchesTable
+          TABLE_BUNDLES: !Ref BundlesTable
+          TABLE_DEMANDS: !Ref DemandsTable
+          TABLE_MISSIONS: !Ref MissionsTable
+          TABLE_COMMITMENTS: !Ref CommitmentsTable
+          TABLE_RECEIPTS: !Ref ReceiptsTable
+          TABLE_INVENTORYEVENTS: !Ref InventoryEventsTable
+          TABLE_IDEMPOTENCY: !Ref IdempotencyTable
+
+      Policies:
+        - Statement:
+            - Sid: ReadDemandChangeStream
+              Effect: Allow
+              Action:
+                - dynamodb:DescribeStream
+                - dynamodb:GetRecords
+                - dynamodb:GetShardIterator
+              Resource: !GetAtt DemandsTable.StreamArn
+            - Sid: ListStreams
+              Effect: Allow
+              Action: dynamodb:ListStreams
+              Resource: '*'
+            - Sid: ReadReconciliationState
+              Effect: Allow
+              Action: dynamodb:GetItem
+              Resource:
+                - !GetAtt UsersTable.Arn
+                - !GetAtt CollectionPointsTable.Arn
+                - !GetAtt SheltersTable.Arn
+                - !GetAtt BatchesTable.Arn
+                - !GetAtt BundlesTable.Arn
+                - !GetAtt DemandsTable.Arn
+                - !GetAtt MissionsTable.Arn
+                - !GetAtt CommitmentsTable.Arn
+            - Sid: QueryScopedReconciliationState
+              Effect: Allow
+              Action: dynamodb:Query
+              Resource:
+                - !GetAtt SheltersTable.Arn
+                - !GetAtt DemandsTable.Arn
+                - !GetAtt CommitmentsTable.Arn
+            - Sid: CheckReconciliationInputs
+              Effect: Allow
+              Action: dynamodb:ConditionCheckItem
+              Resource:
+                - !GetAtt UsersTable.Arn
+                - !GetAtt CollectionPointsTable.Arn
+                - !GetAtt SheltersTable.Arn
+            - Sid: ApplyAndAuditReconciliation
+              Effect: Allow
+              Action: dynamodb:PutItem
+              Resource:
+                - !GetAtt BatchesTable.Arn
+                - !GetAtt BundlesTable.Arn
+                - !GetAtt DemandsTable.Arn
+                - !GetAtt MissionsTable.Arn
+                - !GetAtt CommitmentsTable.Arn
+                - !GetAtt InventoryEventsTable.Arn
+            - Sid: ReleaseObsoleteCommitments
+              Effect: Allow
+              Action: dynamodb:DeleteItem
+              Resource: !GetAtt CommitmentsTable.Arn
+      Events:
+        DemandUpdates:
+          Type: DynamoDB
+          Properties:
+            Stream: !GetAtt DemandsTable.StreamArn
+            StartingPosition: TRIM_HORIZON
+            BatchSize: 5
+            FunctionResponseTypes: [ReportBatchItemFailures]
+            MaximumRecordAgeInSeconds: 3600
+            MaximumRetryAttempts: 10
+
+  ReconcileLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${WarmRouteReconcileFunction}'
+      RetentionInDays: 7
+
+  ApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${WarmRouteApiFunction}'
+      RetentionInDays: 7
+
+Outputs:
+  ApiUrl:
+    Value: !Sub 'https://${HttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}'
+  UserPoolId:
+    Value: !Ref UserPool
+  UserPoolClientId:
+    Value: !Ref UserPoolClient
+  DemandStreamArn:
+    Value: !GetAtt DemandsTable.StreamArn

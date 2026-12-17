@@ -1,0 +1,58 @@
+# WarmRoute progress
+
+## Milestones and dependencies
+
+| Milestone | P0 scope and exit gate | Depends on | Safe parallel work |
+|---|---|---|---|
+| 1. Foundation and reservation | Repository, shared contracts, SAM infrastructure, approved membership, isolated seed, atomic claim and pre-pickup cancellation. Prove the race, replay, authorization and stock conservation locally. | Specifications | Infrastructure and reservation engine after contracts freeze. Root owns integration. |
+| 2. Directory, inventory and offer APIs | F02–F05 directory, donation, demand and offers. Verify role scope, versions and bundle/commitment invariants. Flutter role shell can begin against the contract. | 1 | Directory and offers vs. app shell, with independent files. Donation and demand follow the shared transaction design. |
+| 3. Physical custody and reconciliation | Finish F07 pickup and F08–F10 redistribution, acknowledgement, receipt, exceptions and physical return. Pass stale-plan, double-processing and cargo conservation gates. | 1–2 | UI integration can continue against contracts. Custody transition logic and redistribution must agree on mission and commitment versions before merging. |
+| 4. P0 role workflows and Operations Lab | F01 role redirects, F11–F13 dashboard, real race/revision lab, sync and integration of F02–F10 screens. | 2–3 for complete integration | Flutter role screens and Lab backend in separate directories. |
+| 5. Release | Real AWS transaction evidence, web deployment on Amplify, Android and web end-to-end verification, instructions and demo. | 1–4 and approved AWS access/budget | Android and browser checks once the shared release build is ready. |
+
+P1/P2 remain pending until P0 release gates pass. Use ARTEMIS exploration before authoring Android UI tests.
+
+## Decisions
+
+- The three planning specs were at the project root and are now under `docs/`, with original content preserved.
+- Treat the technical spec's `/v1` routes and logical multi-table model as the foundation. Pin first milestone storage and HTTP details in [Foundation contract](docs/FOUNDATION_CONTRACT.md).
+- The Lambda serves one configured pilot scope. Cognito subject is the scoped user ID, read strongly from approved membership. Each Lab run uses a fresh workspace and approved run-local actors.
+- AWS resources are authored locally. Provisioning and AWS evidence depend on credentials and approved budget.
+
+## Status
+
+### Milestone 1 complete locally
+
+- Initialized the repository, captured the shared API and storage contract, and defined the SAM stack and ARM64 Lambda build.
+- Added approved Cognito membership resolution, the pilot seed command, and the claim and pre-pickup cancellation routes. Reservation writes atomically cover stock, demand, commitments, missions, audit events and idempotency.
+- Ran the DynamoDB Local integration suite with Go's race detector three times. Each run produced one committed claim and 99 bundle conflicts from 100 independent volunteers, with 10 blankets available and 40 reserved. Replay returned the original response. Cancellation restored 50 available, removed the commitment and left one event per successful operation. The suite also covered two different bundles competing for one demand, stale versions, and role/workspace denial.
+- Validated the infrastructure with CloudFormation lint and cross-compiled the Lambda bootstrap for Linux ARM64.
+
+### Milestone 2 complete locally
+
+- Added directory and inventory reads/writes, donation splits, scoped demand edits and ranked offers. The Flutter shell includes Cognito auth and access checks, role navigation and backend-driven catalog views.
+- DynamoDB Local verified donation replay, scope denial, offer sorting and pagination, and atomic closure preserving a live commitment. Flutter analysis and web compilation passed.
+
+### Milestone 3 complete locally
+
+- Added pickup, plan acknowledgement, conditional redistribution, manual reassignment and repair, partial receipts, verified discrepancy resolution and physical return.
+- Reconciliation uses consistent reads and version-conditioned writes. It releases whole unpicked reservations first and preserves transit custody during reallocations. Stale pending handovers require coordinator resolution before another proposal.
+- DynamoDB Local integration consumed a real demand-stream record and replayed it. The plan stayed at 10 for A and 30 for B with 40 in transit. The custody suite verifies partial handovers, duplicate confirmation, stale handover, return and access rules.
+
+### Milestone 4 integration and review
+
+- Added scoped mission detail, receipt history, dashboard and activity. Lab creates a fresh isolated workspace, races the domain service, waits on normal reconciliation, delivers through real receipt operations and verifies replay and integrity.
+- The local Lab integration completed all 40 deliveries and verified that pilot stock stayed at 50 available. Transaction review led to scope checks on cancellation and reassignment, bounded Lab action leases, paged receipt history, and explicit exception reporting.
+- Flutter role workflows build for web and Android. Manually checked sign-in at 360 and 1280 pixels in Chrome and sign-in-to-reset navigation on the ARM64 emulator. Production sign-in and authenticated UI flows are pending.
+- Client review identified role action and routing mismatches and the need to recover ambiguous writes after a dialog closes. Final fixes are in progress.
+
+### Milestone 5 release preparation
+
+- AWS SAM built both Linux ARM64 Lambda artifacts and the template passed CloudFormation lint locally. Added a reproducible Amplify build with a pinned Flutter SDK and a checksum.
+- Added the opt-in AWS-backed reservation acceptance gate and documented the release smoke checks and demo sequence. AWS-backed checks have not been run.
+
+### Pending
+
+- Provision and verify the AWS stack and Amplify deployment after account and budget approval. Confirm all real Cognito role flows, actual AWS transaction evidence, and measured client refresh latency. Record the release demo after this verification.
+- ARTEMIS Android UI automation requires a configured multimodal provider credential. It must be added to `/Users/anurag/artemis/.env` or the MCP server environment, then the MCP server must be restarted. The `medium_phone` emulator is available for local launch checks.
+- P1/P2 remain queued behind the P0 release gate.

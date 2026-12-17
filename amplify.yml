@@ -1,0 +1,14 @@
+version: 1
+frontend:
+  phases:
+    build:
+      commands:
+        - bash infra/build-amplify-web.sh
+  artifacts:
+    baseDirectory: app/build/web
+    files:
+      - '**/*'
+  cache:
+    paths:
+      - .amplify-cache/flutter-3.41.9/**/*
+      - .amplify-cache/pub/**/*
