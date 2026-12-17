@@ -46,13 +46,14 @@ P1/P2 remain pending until P0 release gates pass. Use ARTEMIS exploration before
 - Completed client review fixes: restricted coordinator pickup actions, fixed shelter back navigation, persisted ambiguous writes per identity and workspace in `flutter_secure_storage` with `expectedUserId`/`expectedScope` retry guards, moved `PageFrame` scrolling inside `ShellRoute` routes to prevent `Navigator` layout overflows, and surfaced shelter names and plan/exception alerts in mission views.
 - Verified Flutter with `dart format`, `flutter analyze`, 13 unit and widget tests in `app/test/`, `flutter build web`, and `flutter build apk --debug` (Flutter 3.41.9). Production sign-in and authenticated end-to-end UI flows remain pending AWS deployment.
 
-### Milestone 5 release preparation
+### Milestone 5 release progress
 
-- AWS SAM built both Linux ARM64 Lambda artifacts and the template passed CloudFormation lint locally. Added a reproducible Amplify build with a pinned Flutter SDK and a checksum.
-- Added the opt-in AWS-backed reservation acceptance gate and documented the release smoke checks and demo sequence. AWS-backed checks have not been run.
+- AWS SAM validated, built, and deployed the `warmroute-pilot` stack in `ap-south-1` (`PilotScope=south-delhi#demo`), provisioning the Cognito user pool, HTTP API, both ARM64 Lambdas, and all 11 DynamoDB tables. Updated `infra/template.yaml` so `ApiConcurrency` and `ReconcileConcurrency` accept `0` (unreserved) for accounts with a 10-execution Lambda concurrency limit. Verified unauthenticated `GET /v1/me` returns HTTP `401`.
+- Added the opt-in AWS-backed reservation acceptance gate and documented the release smoke checks, Amplify build (`infra/build-amplify-web.sh`), and demo sequence.
 
 ### Pending
 
-- Provision and verify the AWS stack and Amplify deployment after account and budget approval. Confirm all real Cognito role flows, actual AWS transaction evidence, and measured client refresh latency. Record the release demo after this verification.
+- Create the 4 Cognito pilot accounts and run `go run ./cmd/seed` against the deployed `warmroute-pilot` tables, then run the `TestAWSReservationRace` acceptance gate.
+- Deploy the Flutter web app on Amplify Hosting (and push updated `infra/template.yaml` / `PROGRESS.md` to `origin/main`), update `WebOrigin` on the stack, confirm all real Cognito role flows, and record the release demo.
 - ARTEMIS Android UI automation requires a configured multimodal provider credential. It must be added to `/Users/anurag/artemis/.env` or the MCP server environment, then the MCP server must be restarted. The `medium_phone` emulator is available for local launch checks.
 - P1/P2 remain queued behind the P0 release gate.
