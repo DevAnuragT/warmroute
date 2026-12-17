@@ -14,9 +14,20 @@ Parameters:
     AllowedPattern: 'https?://[A-Za-z0-9.-]+(:[0-9]+)?'
   ApiConcurrency:
     Type: Number
-    Default: 10
-    MinValue: 1
+    Default: 0
+    MinValue: 0
     MaxValue: 50
+    Description: Reserved concurrency for the API function; 0 leaves it unreserved.
+  ReconcileConcurrency:
+    Type: Number
+    Default: 0
+    MinValue: 0
+    MaxValue: 10
+    Description: Reserved concurrency for the reconciliation function; 0 leaves it unreserved.
+
+Conditions:
+  HasApiConcurrency: !Not [!Equals [!Ref ApiConcurrency, 0]]
+  HasReconcileConcurrency: !Not [!Equals [!Ref ReconcileConcurrency, 0]]
 
 Resources:
   UserPool:
@@ -284,7 +295,7 @@ Resources:
       Architectures: [arm64]
       MemorySize: 256
       Timeout: 15
-      ReservedConcurrentExecutions: !Ref ApiConcurrency
+      ReservedConcurrentExecutions: !If [HasApiConcurrency, !Ref ApiConcurrency, !Ref 'AWS::NoValue']
       Environment:
         Variables:
           PILOT_SCOPE: !Ref PilotScope
@@ -573,7 +584,7 @@ Resources:
       Architectures: [arm64]
       MemorySize: 256
       Timeout: 60
-      ReservedConcurrentExecutions: 2
+      ReservedConcurrentExecutions: !If [HasReconcileConcurrency, !Ref ReconcileConcurrency, !Ref 'AWS::NoValue']
       Environment:
         Variables:
           TABLE_USERS: !Ref UsersTable
