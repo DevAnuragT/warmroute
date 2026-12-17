@@ -64,37 +64,26 @@ worker handler twice and verifies the 10/30 split, acknowledgement, full
 delivery, replay and isolation. It also races 100 independent volunteers for
 one bundle and races pickup against pre-pickup cancellation.
 
-## Publish and record release evidence
+## Implemented P1/P2 extensions
 
-Provisioning is pending an approved AWS account, region and cost budget. The
-SAM stack builds both Linux ARM64 functions and the [Amplify build
-specification](amplify.yml) builds the Flutter web application. Set
-`COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID` and `API_BASE_URL` in Amplify.
-The API URL must include `/v1`. Set the SAM stack's `WebOrigin` to the
-exact deployed web origin and configure a [SPA 200 rewrite](https://docs.aws.amazon.com/amplify/latest/userguide/redirect-rewrite-examples.html)
-if using path-based URLs.
+- **`F16` Reservation expiry**: Unpicked claims expire after `DefaultReservationTTL` (`30m`) via conditional transactions driven by the EventBridge `ReservationExpiry` `rate(5 minutes)` schedule (`WarmRouteReconcileFunction`) without relying on DynamoDB TTL.
+- **`F17` Hindi localization & Dark Mode**: Language (`English` / `हिन्दी`) and Appearance (`Light` / `Dark`) toggles on Profile with persisted preferences.
+- **`F18` Scoped offline read-only cache**: Read snapshots cached per `(pool, client, api, orgId, workspaceId, role, userId)` in secure storage, cleared on sign-out, displaying `Offline — read only` with write actions disabled when stale/offline.
+- **`F19` QR handover verification**: Single-use, 15-minute SHA-256 handover tokens generated on receipt proposal (`POST /v1/missions/{id}/receipts`), rotatable via `POST /v1/missions/{id}/receipts/{receiptId}/qr`, verified atomically on confirmation alongside authorized `MANUAL_FALLBACK`.
+- **`F21` Impact analytics**: Role-scoped aggregations from committed events and shelter demand (`GET /v1/analytics` and `GET /v1/dashboard`) filtered by `itemType`, `startDate`, and `endDate` (`YYYY-MM-DD`), reporting delivered/returned/claimed totals and uncovered need with zero inferred beneficiaries.
 
-Before release, confirm real Cognito sign-in for all three roles, run the
-100-attempt gate against the AWS-backed transactions, and run the Lab with
-normal Lambda stream delivery. Capture claim outcomes, plan and audit IDs,
-batch accounting, and measured foreground refresh latency. For Android UI
-automation, first explore the installed application interactively with ARTEMIS.
+## Deployed pilot & release evidence
 
-A demo under three minutes can cover the South Delhi scenario in 20 seconds,
-the claim race and stock evidence in 40 seconds, the pickup and demand change
-in 50 seconds, then the revised deliveries and audit in 45 seconds. Use the
-real run's activity and counters as evidence.
+The pilot stack (`warmroute-pilot`) is deployed in `ap-south-1`:
+- Web client (Amplify Hosting `d2hz0rru7x63hc`): `https://main.d2hz0rru7x63hc.amplifyapp.com`
+- SAM builds both Linux ARM64 Go functions (`provided.al2023`) and [infra/build-amplify-web.sh](infra/build-amplify-web.sh) builds the Flutter web application with `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID`, and `API_BASE_URL` (ending in `/v1`).
+- Set `WebOrigin` on the SAM stack to the deployed web origin and keep a [SPA 200 rewrite](https://docs.aws.amazon.com/amplify/latest/userguide/redirect-rewrite-examples.html) for deep links.
 
-The cloud reservation gate is opt-in and runs against existing tables. With
-approved test access and the eleven table environment variables set, run from
-`backend/`:
+The cloud reservation and feature gates are opt-in and run against existing tables in an isolated `audit_` workspace. With approved test access and the eleven `TABLE_*` environment variables set, run from `backend/`:
 
 ```sh
-WARMROUTE_VERIFY_AWS=1 WARMROUTE_VERIFY_AWS_SCOPE='south-delhi#audit_first-run' \
-  go test -race -count=1 -v ./tests -run '^TestAWSReservationRace$'
+WARMROUTE_VERIFY_AWS=1 WARMROUTE_VERIFY_AWS_SCOPE="south-delhi#audit_$(date +%s)" \
+  go test -race -count=1 -v ./tests -run '^TestAWS(ReservationRace|FeatureLifecycle)$'
 ```
 
-Use a fresh `audit_` workspace for every run. This gate retains its evidence
-in the test stack and exercises real DynamoDB transactions with independent
-actors. Gateway JWT verification and Lambda stream delivery are covered by
-the separate signed-in release smoke checks.
+Use a fresh `audit_` workspace for every run. These gates retain their audit evidence in the test stack and exercise real DynamoDB transactions across race claims, reservation expiry, QR handover verification, and `F21` analytics. Gateway JWT verification, Cognito sign-in for all three roles, Lambda stream delivery in the Lab, CORS preflight checks, and measured foreground polling latencies are documented in [PROGRESS.md](PROGRESS.md).

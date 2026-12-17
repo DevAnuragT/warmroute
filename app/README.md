@@ -32,13 +32,18 @@ non-hash URL strategy. Unconfigured builds show a setup screen.
 - Responsive role navigation, forest/orange light & dark themes, English/Hindi UI
   toggles in **My profile**, and approved workspace profile.
 - Volunteer offers, claim, mission history, pickup, cancellation, revised
-  plans, acknowledgement and receipt requests.
-- Shelter demand editing, incoming deliveries and physical receipt confirmation.
-- Coordinator dashboard, inventory and directory management, donation forms,
-  mission exceptions, physical returns, activity and the isolated Operations Lab.
+  plans, acknowledgement, receipt proposals and 15-minute single-use handover QR
+  codes (`F19`).
+- Shelter demand editing, incoming deliveries and physical receipt confirmation
+  via scanned QR/code or authorized manual fallback.
+- Coordinator dashboard with Impact analytics (`F21`, filtered by item and UTC
+  date window), inventory and directory management, donation forms, mission
+  exceptions, physical returns, activity and the isolated Operations Lab.
 - Catalog and detail views refresh every ten seconds while foregrounded, with
-  a longer retry interval after errors. Failed refreshes mark data stale and
-  disable actions.
+  a longer retry interval after errors. Authorized read snapshots are cached
+  per `(org, workspace, role, user)` in secure storage (`F18`), cleared on
+  sign-out, and mark offline/stale views `"Offline — read only"` with actions
+  disabled until refreshed.
 - Writes use version checks and UUID idempotency keys. Uncertain writes are
   persisted per identity and workspace in secure storage before the request is
   sent, so they can be retried with the original payload and key in the dialog
@@ -64,7 +69,8 @@ challenges are not implemented.
 
 ## Verification
 
-`flutter analyze`, `flutter test` (17 unit and widget tests covering durable retry
-recovery, identity/scope guards, role routing, custody UI, Hindi localization, and
-dark mode), `flutter build web --release`, and `flutter build apk --release`
+`flutter analyze`, `flutter test` (23 unit and widget tests covering durable retry
+recovery, identity/scope guards, role routing, custody UI, Hindi localization,
+dark mode, Impact analytics, scoped offline read cache, and QR handover
+verification), `flutter build web --release`, and `flutter build apk --release`
 (`android-arm64`) passed locally with Flutter 3.41.9.
