@@ -240,10 +240,16 @@ class MissionDetail extends ConsumerWidget {
     final locations = (m?['locations'] as List? ?? const [])
         .whereType<Json>()
         .toList();
-    String location(Object? id) {
+    Json? locationMeta(Object? id) {
       for (final l in locations) {
-        if (l['shelterId'] == id) return "${l['name']} · ${l['address']}";
+        if (l['shelterId'] == id) return l;
       }
+      return null;
+    }
+
+    String location(Object? id) {
+      final l = locationMeta(id);
+      if (l != null) return "${l['name']} · ${l['address']}";
       return id.toString();
     }
 
@@ -427,9 +433,31 @@ class MissionDetail extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      location(s['shelterId']),
-                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            location(s['shelterId']),
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                        if (locationMeta(s['shelterId']) case final Json loc)
+                          IconButton(
+                            tooltip: str.directions,
+                            icon: const Icon(Icons.directions_outlined),
+                            onPressed: () => openExternalMaps(
+                              originLat: m['pickupPoint'] is Json
+                                  ? toDouble(m['pickupPoint']['lat'])
+                                  : null,
+                              originLng: m['pickupPoint'] is Json
+                                  ? toDouble(m['pickupPoint']['lng'])
+                                  : null,
+                              destLat: toDouble(loc['lat']),
+                              destLng: toDouble(loc['lng']),
+                              query: "${loc['name']} ${loc['address']}",
+                            ),
+                          ),
+                      ],
                     ),
                     Text(
                       'Remaining ${s['remainingQty']} · Delivered ${s['deliveredQty']}',

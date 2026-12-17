@@ -204,6 +204,24 @@ void main() {
       expect(postedBodies['confirm']?['actualQty'], 40);
       expect(postedBodies['confirm']?['handoverCode'], 'WR-ABCD123456');
 
+      // Also verify manual fallback omits handoverCode cleanly when left blank.
+      postedBodies.clear();
+      await tester.ensureVisible(find.text('Confirm receipt'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirm receipt'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Actual quantity received'),
+        '15',
+      );
+      await tester.tap(find.byType(CheckboxListTile));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirm'));
+      await tester.pumpAndSettle();
+
+      expect(postedBodies['confirm']?['actualQty'], 15);
+      expect(postedBodies['confirm']?.containsKey('handoverCode'), isFalse);
+
       await tester.pumpWidget(const SizedBox.shrink());
       mgrContainer.dispose();
       await tester.pump(const Duration(milliseconds: 1));
