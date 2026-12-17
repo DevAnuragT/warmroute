@@ -72,71 +72,86 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state, child) =>
             AppShell(path: state.uri.path, child: child),
         routes: [
-          GoRoute(path: '/profile', builder: (_, _) => const ProfilePage()),
+          GoRoute(
+            path: '/profile',
+            builder: (_, _) => const PageFrame(child: ProfilePage()),
+          ),
           GoRoute(
             path: '/volunteer/home',
-            builder: (_, _) => const OffersPage(),
+            builder: (_, _) => const PageFrame(child: OffersPage()),
           ),
           GoRoute(
             path: '/volunteer/offer/:bundleId',
-            builder: (_, state) => OfferDetail(
-              key: ValueKey(state.uri.toString()),
-              bundleId: state.pathParameters['bundleId']!,
-              shelterId: state.uri.queryParameters['shelterId'],
-              initial: state.extra is Json ? state.extra as Json : null,
+            builder: (_, state) => PageFrame(
+              child: OfferDetail(
+                key: ValueKey(state.uri.toString()),
+                bundleId: state.pathParameters['bundleId']!,
+                shelterId: state.uri.queryParameters['shelterId'],
+                initial: state.extra is Json ? state.extra as Json : null,
+              ),
             ),
           ),
           GoRoute(
             path: '/volunteer/missions',
-            builder: (_, state) => MissionList(
-              claimedId: state.extra is Json
-                  ? (state.extra as Json)['missionId']?.toString()
-                  : null,
+            builder: (_, state) => PageFrame(
+              child: MissionList(
+                claimedId: state.extra is Json
+                    ? (state.extra as Json)['missionId']?.toString()
+                    : null,
+              ),
             ),
           ),
           for (final role in ['volunteer', 'coordinator', 'shelter']) ...[
             if (role != 'volunteer')
               GoRoute(
                 path: '/$role/missions',
-                builder: (_, state) => MissionList(
-                  initialExceptions:
-                      state.uri.queryParameters['exceptions'] == 'true',
+                builder: (_, state) => PageFrame(
+                  child: MissionList(
+                    initialExceptions:
+                        state.uri.queryParameters['exceptions'] == 'true',
+                  ),
                 ),
               ),
             GoRoute(
               path: '/$role/missions/:id',
-              builder: (_, state) =>
-                  MissionDetail(id: state.pathParameters['id']!),
+              builder: (_, state) => PageFrame(
+                child: MissionDetail(id: state.pathParameters['id']!),
+              ),
             ),
           ],
           GoRoute(
             path: '/coordinator/overview',
-            builder: (_, _) => const DashboardPage(),
+            builder: (_, _) => const PageFrame(child: DashboardPage()),
           ),
           GoRoute(
             path: '/coordinator/activity',
-            builder: (_, _) => const ActivityPage(),
+            builder: (_, _) => const PageFrame(child: ActivityPage()),
           ),
-          GoRoute(path: '/coordinator/lab', builder: (_, _) => const LabPage()),
+          GoRoute(
+            path: '/coordinator/lab',
+            builder: (_, _) => const PageFrame(child: LabPage()),
+          ),
           GoRoute(
             path: '/coordinator/lab/:id',
-            builder: (_, state) => LabRunPage(id: state.pathParameters['id']!),
+            builder: (_, state) =>
+                PageFrame(child: LabRunPage(id: state.pathParameters['id']!)),
           ),
           GoRoute(
             path: '/shelter/incoming',
-            builder: (_, _) => const MissionList(),
+            builder: (_, _) => const PageFrame(child: MissionList()),
           ),
           GoRoute(
             path: '/coordinator/inventory',
-            builder: (_, _) => const InventoryPage(),
+            builder: (_, _) => const PageFrame(child: InventoryPage()),
           ),
           GoRoute(
             path: '/coordinator/shelters',
-            builder: (_, _) => const SheltersPage(),
+            builder: (_, _) => const PageFrame(child: SheltersPage()),
           ),
           GoRoute(
             path: '/shelter/home',
-            builder: (_, _) => const SheltersPage(assignedOnly: true),
+            builder: (_, _) =>
+                const PageFrame(child: SheltersPage(assignedOnly: true)),
           ),
         ],
       ),

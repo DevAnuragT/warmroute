@@ -140,12 +140,48 @@ class _MissionListState extends ConsumerState<MissionList> {
                 for (final m in visible)
                   Card(
                     child: ListTile(
-                      leading: const Icon(Icons.route_outlined, color: forest),
+                      leading: Icon(
+                        m['exception'] != null ||
+                                (m['planChange'] != null &&
+                                    m['planVersion'] !=
+                                        m['acknowledgedVersion']) ||
+                                (m['unassignedQty'] ?? 0) > 0 ||
+                                (m['pendingReceipts'] as List? ?? const []).any(
+                                  (p) => p['planVersion'] != m['planVersion'],
+                                )
+                            ? Icons.warning_amber
+                            : Icons.route_outlined,
+                        color: forest,
+                      ),
                       title: Text(
                         '${m['initialQty']} ${label(m['itemType'])}s',
                       ),
-                      subtitle: Text(
-                        '${label(m['status'])} · ${m['missionId']}',
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${label(m['status'])} · ${m['remainingCargo'] ?? m['initialQty']} remaining · ${m['missionId']}',
+                          ),
+                          if (m['planChange'] != null &&
+                              m['planVersion'] != m['acknowledgedVersion'])
+                            const Padding(
+                              padding: EdgeInsets.only(top: 6),
+                              child: StatusChip(
+                                'Plan updated · acknowledgement required',
+                                warning: true,
+                                icon: Icons.warning_amber,
+                              ),
+                            ),
+                          if (m['exception'] != null)
+                            const Padding(
+                              padding: EdgeInsets.only(top: 6),
+                              child: StatusChip(
+                                'Coordinator attention',
+                                warning: true,
+                                icon: Icons.warning_amber,
+                              ),
+                            ),
+                        ],
                       ),
                       trailing: const Icon(Icons.chevron_right),
                       onTap: () => context.go(
@@ -402,7 +438,7 @@ class MissionDetail extends ConsumerWidget {
                           for (final r in rows)
                             ListTile(
                               title: Text(
-                                '${label(r['status'])} · ${r['shelterId']}',
+                                '${label(r['status'])} · ${location(r['shelterId'])}',
                               ),
                               subtitle: Text(
                                 'Proposed ${r['proposedQty']} · Actual ${r['actualQty'] ?? 'Pending'} · ${r['receiptId']}',
@@ -431,7 +467,7 @@ class MissionDetail extends ConsumerWidget {
                         warning: true,
                         icon: Icons.schedule,
                       ),
-                      Text('${p['shelterId']} · ${p['receiptId']}'),
+                      Text('${location(p['shelterId'])} · ${p['receiptId']}'),
                       if (receipts
                           .where((r) => r['receiptId'] == p['receiptId'])
                           .isNotEmpty)
@@ -631,7 +667,7 @@ class MissionDetail extends ConsumerWidget {
                         ))
                           FieldSpec(
                             'stop_${s['stopId']}',
-                            'Returned from ${s['shelterId']}',
+                            'Returned from ${location(s['shelterId'])}',
                             number: true,
                             initial: '0',
                           ),

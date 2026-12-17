@@ -32,14 +32,36 @@ class PendingStorageFailure implements Exception {
       'Secure retry storage is unavailable. No new request can be sent safely.';
 }
 
+abstract interface class PendingStore {
+  Future<String?> read(String key);
+  Future<void> write(String key, String value);
+  Future<void> delete(String key);
+}
+
+class _SecurePendingStore implements PendingStore {
+  const _SecurePendingStore();
+  static const _storage = FlutterSecureStorage(
+    aOptions: AndroidOptions(resetOnError: false),
+  );
+
+  @override
+  Future<String?> read(String key) => _storage.read(key: key);
+
+  @override
+  Future<void> write(String key, String value) =>
+      _storage.write(key: key, value: value);
+
+  @override
+  Future<void> delete(String key) => _storage.delete(key: key);
+}
+
 // One journal per approved identity and environment.
 class PendingWrites {
   final String scope, userId;
   final ApiClient api;
-  PendingWrites(this.scope, this.userId, this.api);
-  static const _storage = FlutterSecureStorage(
-    aOptions: AndroidOptions(resetOnError: false),
-  );
+  final PendingStore _store;
+  PendingWrites(this.scope, this.userId, this.api, {PendingStore? store})
+    : _store = store ?? const _SecurePendingStore();
   static Future<void> _queue = Future.value();
   String get _storageKey =>
       'warmroute.pending.v1.${sha256.convert(utf8.encode(jsonEncode([AppConfig.pool, AppConfig.client, AppConfig.api, scope])))}';
@@ -52,7 +74,7 @@ class PendingWrites {
 
   Future<Map<String, PendingWrite>> _read() async {
     try {
-      final raw = await _storage.read(key: _storageKey);
+      final raw = await _store.read(_storageKey);
       if (raw == null) return {};
       final data = jsonDecode(raw) as Json;
       return data.map((k, v) => MapEntry(k, PendingWrite.fromJson(v as Json)));
@@ -64,16 +86,14 @@ class PendingWrites {
   Future<void> _save(Map<String, PendingWrite> entries) async {
     try {
       if (entries.isEmpty) {
-        await _storage.delete(key: _storageKey);
+        await _store.delete(_storageKey);
       } else {
-        await _storage.write(
-          key: _storageKey,
-          value: jsonEncode(entries.map((k, v) => MapEntry(k, v.toJson()))),
+        final encoded = jsonEncode(
+          entries.map((k, v) => MapEntry(k, v.toJson())),
         );
-        final saved = await _storage.read(key: _storageKey);
-        if (saved == null ||
-            saved !=
-                jsonEncode(entries.map((k, v) => MapEntry(k, v.toJson())))) {
+        await _store.write(_storageKey, encoded);
+        final saved = await _store.read(_storageKey);
+        if (saved == null || saved != encoded) {
           throw const PendingStorageFailure();
         }
       }

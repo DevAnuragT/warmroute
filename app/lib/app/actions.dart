@@ -35,7 +35,28 @@ Future<Json?> runAction(
   String? description,
   PendingWrite? resume,
 }) async {
-  final writes = ref.read(pendingWritesProvider);
+  late final PendingWrites writes;
+  try {
+    writes = ref.read(pendingWritesProvider);
+  } on PendingStorageFailure catch (e) {
+    if (context.mounted) {
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(title),
+          content: Text(e.toString()),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      );
+    }
+    return null;
+  }
+  if (!context.mounted) return null;
   final result = await showDialog<Json>(
     context: context,
     barrierDismissible: false,

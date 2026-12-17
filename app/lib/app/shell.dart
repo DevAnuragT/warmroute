@@ -33,6 +33,25 @@ List<NavItem> navigation(String role) => switch (role) {
   ],
 };
 
+class PageFrame extends StatelessWidget {
+  final Widget child;
+  const PageFrame({super.key, required this.child});
+  @override
+  Widget build(BuildContext context) {
+    final desktop = MediaQuery.sizeOf(context).width >= 1024;
+    return SingleChildScrollView(
+      padding: EdgeInsets.all(desktop ? 24 : 16),
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1200),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
 class AppShell extends ConsumerWidget {
   final String path;
   final Widget child;
@@ -101,18 +120,7 @@ class AppShell extends ConsumerWidget {
                   ],
                 ),
               ),
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: EdgeInsets.all(desktop ? 24 : 16),
-                  child: Align(
-                    alignment: Alignment.topCenter,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 1200),
-                      child: child,
-                    ),
-                  ),
-                ),
-              ),
+              Expanded(child: child),
             ],
           ),
         );

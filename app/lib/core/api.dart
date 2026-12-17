@@ -20,10 +20,17 @@ class ApiFailure implements Exception {
 
 class ApiClient {
   final http.Client _client;
-  ApiClient([http.Client? client]) : _client = client ?? http.Client();
+  final Future<String> Function({bool refresh})? _tokenProvider;
+  final String _baseUrl;
+  ApiClient([http.Client? client, this._tokenProvider, String? baseUrl])
+    : _client = client ?? http.Client(),
+      _baseUrl = (baseUrl ?? AppConfig.api).replaceFirst(RegExp(r'/$'), '');
   static String requestKey() => const Uuid().v4();
 
   Future<String> _token({bool refresh = false}) async {
+    if (_tokenProvider != null) {
+      return _tokenProvider(refresh: refresh);
+    }
     final session =
         await Amplify.Auth.fetchAuthSession(
               options: FetchAuthSessionOptions(forceRefresh: refresh),
@@ -71,7 +78,7 @@ class ApiClient {
       if (expectedScope != null) {
         final profileRequest = http.AbortableRequest(
           'GET',
-          Uri.parse('${AppConfig.api.replaceFirst(RegExp(r'/$'), '')}/me'),
+          Uri.parse('$_baseUrl/me'),
           abortTrigger: abort.future,
         )..headers['Authorization'] = 'Bearer $token';
         final profileResponse = await http.Response.fromStream(
@@ -96,10 +103,7 @@ class ApiClient {
         }
       }
       if (abort.isCompleted) throw TimeoutException('Request expired');
-      if (abort.isCompleted) throw TimeoutException('Request expired');
-      final uri = Uri.parse(
-        AppConfig.api.replaceFirst(RegExp(r'/$'), '') + path,
-      );
+      final uri = Uri.parse(_baseUrl + path);
       final headers = {
         'Authorization': 'Bearer $token',
         'Accept': 'application/json',
