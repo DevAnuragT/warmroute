@@ -6,6 +6,7 @@ import '../../app/async_view.dart';
 import '../../app/theme.dart';
 import '../../core/api.dart';
 import '../../core/catalog.dart';
+import '../../core/preferences.dart';
 import '../auth/session.dart';
 import 'offers.dart';
 
@@ -36,37 +37,43 @@ class _MissionListState extends ConsumerState<MissionList> {
   @override
   Widget build(BuildContext context) {
     final role = ref.watch(sessionProvider).role;
+    final s = ref.watch(preferencesProvider).strings;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         PageHeading(
           eyebrow: role == 'VOLUNTEER'
-              ? 'Volunteer workspace'
+              ? s.volunteerWorkspace
               : role == 'SHELTER_MANAGER'
-              ? 'Shelter workspace'
-              : 'Coordinator workspace',
+              ? s.shelterWorkspace
+              : s.coordinatorWorkspace,
           title: role == 'VOLUNTEER'
-              ? 'My missions'
+              ? s.myMissions
               : role == 'SHELTER_MANAGER'
-              ? 'Incoming deliveries'
-              : 'Missions',
-          subtitle: 'Review custody, delivery plans and receipts.',
+              ? s.incomingDeliveries
+              : s.navTitle('Missions'),
+          subtitle: s.missionsSub,
         ),
         const SizedBox(height: 16),
         if (widget.claimedId != null)
           OutlinedButton.icon(
             onPressed: () => context.go(missionRoute(role, widget.claimedId!)),
             icon: const Icon(Icons.check_circle_outline),
-            label: const Text('Claim confirmed · View mission'),
+            label: Text(
+              s.t(
+                'Claim confirmed · View mission',
+                'आरक्षण पुष्ट · मिशन देखें',
+              ),
+            ),
           ),
         Wrap(
           spacing: 12,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             SegmentedButton<bool>(
-              segments: const [
-                ButtonSegment(value: false, label: Text('Active')),
-                ButtonSegment(value: true, label: Text('History')),
+              segments: [
+                ButtonSegment(value: false, label: Text(s.active)),
+                ButtonSegment(value: true, label: Text(s.history)),
               ],
               selected: {history},
               onSelectionChanged: (s) => setState(() {
@@ -76,16 +83,16 @@ class _MissionListState extends ConsumerState<MissionList> {
             ),
             DropdownButton<String>(
               value: item,
-              items: const [
-                DropdownMenuItem(value: '', child: Text('All items')),
-                DropdownMenuItem(value: 'BLANKET', child: Text('Blankets')),
-                DropdownMenuItem(value: 'JACKET', child: Text('Jackets')),
+              items: [
+                DropdownMenuItem(value: '', child: Text(s.allItems)),
+                DropdownMenuItem(value: 'BLANKET', child: Text(s.blankets)),
+                DropdownMenuItem(value: 'JACKET', child: Text(s.jackets)),
               ],
               onChanged: (v) => setState(() => item = v ?? ''),
             ),
             if (role == 'COORDINATOR')
               FilterChip(
-                label: const Text('Exceptions'),
+                label: Text(s.exceptions),
                 selected: exceptions,
                 onSelected: (v) => setState(() {
                   exceptions = v;
@@ -129,10 +136,13 @@ class _MissionListState extends ConsumerState<MissionList> {
                       .toList()
                 : matching;
             if (visible.isEmpty) {
-              return const StatePanel(
+              return StatePanel(
                 icon: Icons.route_outlined,
-                title: 'No missions',
-                text: 'Missions will appear here when available.',
+                title: s.t('No missions', 'कोई मिशन नहीं'),
+                text: s.t(
+                  'Missions will appear here when available.',
+                  'उपलब्ध होने पर मिशन यहाँ दिखेंगे।',
+                ),
               );
             }
             return Column(
@@ -151,32 +161,32 @@ class _MissionListState extends ConsumerState<MissionList> {
                                 )
                             ? Icons.warning_amber
                             : Icons.route_outlined,
-                        color: forest,
+                        color: primaryAccent(context),
                       ),
                       title: Text(
-                        '${m['initialQty']} ${label(m['itemType'])}s',
+                        '${m['initialQty']} ${s.enumLabel(m['itemType'])}${s.hi ? '' : 's'}',
                       ),
                       subtitle: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '${label(m['status'])} · ${m['remainingCargo'] ?? m['initialQty']} remaining · ${m['missionId']}',
+                            '${s.enumLabel(m['status'])} · ${m['remainingCargo'] ?? m['initialQty']} ${s.t('remaining', 'शेष')} · ${m['missionId']}',
                           ),
                           if (m['planChange'] != null &&
                               m['planVersion'] != m['acknowledgedVersion'])
-                            const Padding(
-                              padding: EdgeInsets.only(top: 6),
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6),
                               child: StatusChip(
-                                'Plan updated · acknowledgement required',
+                                s.planAckRequired,
                                 warning: true,
                                 icon: Icons.warning_amber,
                               ),
                             ),
                           if (m['exception'] != null)
-                            const Padding(
-                              padding: EdgeInsets.only(top: 6),
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6),
                               child: StatusChip(
-                                'Coordinator attention',
+                                s.coordinatorAttention,
                                 warning: true,
                                 icon: Icons.warning_amber,
                               ),
@@ -209,6 +219,7 @@ class MissionDetail extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final role = ref.watch(sessionProvider).role;
+    final str = ref.watch(preferencesProvider).strings;
     final path = missionPath(id);
     final state = ref.watch(resourceProvider(path));
     final m = state.valueOrNull;
@@ -262,19 +273,19 @@ class MissionDetail extends ConsumerWidget {
                   : missionRoute(role, '').replaceFirst(RegExp(r'/$'), ''),
             ),
             icon: const Icon(Icons.arrow_back),
-            label: const Text('Missions'),
+            label: Text(str.navTitle('Missions')),
           ),
         ),
-        const PageHeading(
-          eyebrow: 'Physical custody',
-          title: 'Mission detail',
-          subtitle: 'Confirm physical handovers only when they occur.',
+        PageHeading(
+          eyebrow: str.physicalCustody,
+          title: str.missionDetail,
+          subtitle: str.missionDetailSub,
         ),
         const SizedBox(height: 16),
         if (state.hasError)
           StatePanel(
             icon: Icons.cloud_off_outlined,
-            title: 'Unable to refresh',
+            title: str.unableToRefresh,
             text: state.error.toString(),
             retry: () => ref.invalidate(resourceProvider(path)),
           ),
@@ -283,11 +294,14 @@ class MissionDetail extends ConsumerWidget {
         if (m != null) ...[
           Text(
             state.hasError
-                ? 'Showing last successful update'
+                ? str.t(
+                    'Showing last successful update',
+                    'अंतिम सफल अपडेट दिख रहा है',
+                  )
                 : state.isLoading
-                ? 'Refreshing…'
-                : 'Updated from server',
-            style: const TextStyle(color: muted),
+                ? '${str.refreshing}…'
+                : str.t('Updated from server', 'सर्वर से अद्यतन'),
+            style: TextStyle(color: mutedColor(context)),
           ),
           Card(
             child: Padding(
@@ -295,12 +309,15 @@ class MissionDetail extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  StatusChip(label(m['status'])),
+                  StatusChip(str.enumLabel(m['status'])),
                   Text(
-                    '${m['initialQty']} ${label(m['itemType'])}s',
+                    '${m['initialQty']} ${str.enumLabel(m['itemType'])}${str.hi ? '' : 's'}',
                     style: Theme.of(context).textTheme.headlineMedium,
                   ),
-                  Text('Mission · $id', style: const TextStyle(color: muted)),
+                  Text(
+                    '${str.t('Mission', 'मिशन')} · $id',
+                    style: TextStyle(color: mutedColor(context)),
+                  ),
                   Text(
                     m['pickupPoint'] is Json
                         ? "Pickup · ${m['pickupPoint']['name']} · ${m['pickupPoint']['address']}"
@@ -322,8 +339,8 @@ class MissionDetail extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const StatusChip(
-                      'Plan updated',
+                    StatusChip(
+                      str.planUpdated,
                       warning: true,
                       icon: Icons.warning_amber,
                     ),
@@ -419,7 +436,7 @@ class MissionDetail extends ConsumerWidget {
                                   return b;
                                 },
                               ),
-                        child: const Text('Request receipt'),
+                        child: Text(str.requestReceipt),
                       ),
                   ],
                 ),
@@ -511,7 +528,7 @@ class MissionDetail extends ConsumerWidget {
                                     return b;
                                   },
                                 ),
-                          child: const Text('Confirm receipt'),
+                          child: Text(str.confirmReceipt),
                         ),
                       if (role == 'COORDINATOR')
                         OutlinedButton(
@@ -587,7 +604,7 @@ class MissionDetail extends ConsumerWidget {
                         'pickup',
                         base: {'expectedVersion': version},
                       ),
-                child: const Text('Confirm physical pickup'),
+                child: Text(str.confirmPhysicalPickup),
               ),
             OutlinedButton(
               onPressed: !valid
@@ -597,7 +614,7 @@ class MissionDetail extends ConsumerWidget {
                       'cancel',
                       base: {'expectedVersion': version},
                     ),
-              child: const Text('Cancel reservation'),
+              child: Text(str.cancelReservation),
             ),
           ],
           if (role == 'VOLUNTEER' && m['status'] == 'IN_TRANSIT') ...[
@@ -610,7 +627,7 @@ class MissionDetail extends ConsumerWidget {
                         'acknowledge',
                         base: {'planVersion': plan},
                       ),
-                child: const Text('Accept updated plan'),
+                child: Text(str.acceptUpdatedPlan),
               ),
             OutlinedButton(
               onPressed: !valid

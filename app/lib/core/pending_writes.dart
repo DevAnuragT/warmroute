@@ -38,8 +38,8 @@ abstract interface class PendingStore {
   Future<void> delete(String key);
 }
 
-class _SecurePendingStore implements PendingStore {
-  const _SecurePendingStore();
+class SecurePendingStore implements PendingStore {
+  const SecurePendingStore();
   static const _storage = FlutterSecureStorage(
     aOptions: AndroidOptions(resetOnError: false),
   );
@@ -61,8 +61,8 @@ class PendingWrites {
   final ApiClient api;
   final PendingStore _store;
   PendingWrites(this.scope, this.userId, this.api, {PendingStore? store})
-    : _store = store ?? const _SecurePendingStore();
-  static Future<void> _queue = Future.value();
+    : _store = store ?? const SecurePendingStore();
+  Future<void> _queue = Future.value();
   String get _storageKey =>
       'warmroute.pending.v1.${sha256.convert(utf8.encode(jsonEncode([AppConfig.pool, AppConfig.client, AppConfig.api, scope])))}';
 

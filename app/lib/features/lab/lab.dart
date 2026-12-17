@@ -103,7 +103,10 @@ class _LabRunPageState extends ConsumerState<LabRunPage> {
           title: 'Lab run',
           subtitle: 'Actions use the backend transaction services.',
         ),
-        Text('Run · ${widget.id}', style: const TextStyle(color: muted)),
+        Text(
+          'Run · ${widget.id}',
+          style: TextStyle(color: mutedColor(context)),
+        ),
         if (state.hasError)
           StatePanel(
             icon: Icons.cloud_off_outlined,

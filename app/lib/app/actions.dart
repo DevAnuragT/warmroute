@@ -5,6 +5,7 @@ import '../core/api.dart';
 import '../core/catalog.dart';
 import '../core/pending_provider.dart';
 import '../core/pending_writes.dart';
+import '../core/preferences.dart';
 
 class FieldSpec {
   final String key, label;
@@ -73,6 +74,7 @@ Future<Json?> runAction(
     ),
   );
   if (!context.mounted) return result;
+  final s = ref.read(preferencesProvider).strings;
   if (result != null) {
     ref.invalidate(catalogProvider);
     ref.invalidate(resourceProvider);
@@ -80,7 +82,7 @@ Future<Json?> runAction(
     if (context.mounted) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('Request confirmed.')));
+      ).showSnackBar(SnackBar(content: Text(s.requestConfirmed)));
     }
   } else {
     // A closed dialog may follow a version conflict.

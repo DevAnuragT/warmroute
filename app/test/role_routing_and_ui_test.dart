@@ -568,6 +568,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Claim mission'), findsOneWidget);
+        await tester.ensureVisible(find.text('Claim mission'));
         await tester.tap(find.text('Claim mission'));
         await tester.pumpAndSettle();
 

@@ -6,11 +6,32 @@ const paper = Color(0xfff8f5ee);
 const ink = Color(0xff17251f);
 const muted = Color(0xff52645d);
 
+const darkPaper = Color(0xff101c18);
+const darkSurface = Color(0xff1b2b24);
+const darkInk = Color(0xfff4f5ef);
+const darkMuted = Color(0xffb4c7bd);
+const darkForest = Color(0xff52b788);
+
+bool isDarkTheme(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark;
+
+Color primaryAccent(BuildContext context) =>
+    isDarkTheme(context) ? darkForest : forest;
+
+Color inkColor(BuildContext context) => isDarkTheme(context) ? darkInk : ink;
+
+Color mutedColor(BuildContext context) =>
+    isDarkTheme(context) ? darkMuted : muted;
+
+Color borderColor(BuildContext context) =>
+    isDarkTheme(context) ? const Color(0xff2c4037) : const Color(0xffdce3dc);
+
 ThemeData warmTheme() {
   final scheme = ColorScheme.fromSeed(seedColor: forest).copyWith(
     primary: forest,
     secondary: orange,
     surface: Colors.white,
+    onSurface: ink,
     error: const Color(0xffc94141),
     onSecondary: ink,
   );
@@ -62,6 +83,75 @@ ThemeData warmTheme() {
   );
 }
 
+ThemeData warmDarkTheme() {
+  final scheme =
+      ColorScheme.fromSeed(
+        seedColor: forest,
+        brightness: Brightness.dark,
+      ).copyWith(
+        primary: darkForest,
+        onPrimary: darkPaper,
+        secondary: orange,
+        onSecondary: ink,
+        surface: darkSurface,
+        onSurface: darkInk,
+        error: const Color(0xffe56b6f),
+      );
+  return ThemeData(
+    useMaterial3: true,
+    brightness: Brightness.dark,
+    colorScheme: scheme,
+    scaffoldBackgroundColor: darkPaper,
+    dividerColor: const Color(0xff2c4037),
+    textTheme: const TextTheme(
+      headlineLarge: TextStyle(
+        fontSize: 32,
+        fontWeight: FontWeight.w700,
+        color: darkInk,
+      ),
+      headlineMedium: TextStyle(
+        fontSize: 28,
+        fontWeight: FontWeight.w700,
+        color: darkInk,
+      ),
+      titleLarge: TextStyle(
+        fontSize: 20,
+        fontWeight: FontWeight.w700,
+        color: darkInk,
+      ),
+      bodyLarge: TextStyle(fontSize: 16, color: darkInk),
+      bodyMedium: TextStyle(fontSize: 14, color: darkMuted),
+    ),
+    cardTheme: CardThemeData(
+      color: darkSurface,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: Color(0xff2c4037)),
+      ),
+    ),
+    inputDecorationTheme: const InputDecorationTheme(
+      border: OutlineInputBorder(),
+      filled: true,
+      fillColor: darkSurface,
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(48, 48),
+        backgroundColor: darkForest,
+        foregroundColor: darkPaper,
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(48, 48),
+        foregroundColor: darkInk,
+        side: const BorderSide(color: Color(0xff3c594c)),
+      ),
+    ),
+  );
+}
+
 class Brand extends StatelessWidget {
   final bool light;
   const Brand({super.key, this.light = false});
@@ -79,13 +169,19 @@ class Brand extends StatelessWidget {
         child: const Icon(Icons.alt_route_rounded, color: forest, size: 26),
       ),
       const SizedBox(width: 10),
-      Text(
-        'WarmRoute',
-        style: TextStyle(
-          fontSize: 22,
-          fontWeight: FontWeight.w800,
-          letterSpacing: -0.8,
-          color: light ? Colors.white : forest,
+      Flexible(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            'WarmRoute',
+            style: TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.8,
+              color: light ? Colors.white : primaryAccent(context),
+            ),
+          ),
         ),
       ),
     ],
@@ -108,8 +204,8 @@ class PageHeading extends StatelessWidget {
     children: [
       Text(
         eyebrow.toUpperCase(),
-        style: const TextStyle(
-          color: muted,
+        style: TextStyle(
+          color: mutedColor(context),
           fontSize: 12,
           fontWeight: FontWeight.w700,
           letterSpacing: 1.5,
@@ -120,7 +216,9 @@ class PageHeading extends StatelessWidget {
       const SizedBox(height: 6),
       Text(
         subtitle,
-        style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: muted),
+        style: Theme.of(
+          context,
+        ).textTheme.bodyLarge?.copyWith(color: mutedColor(context)),
       ),
     ],
   );
@@ -145,7 +243,7 @@ class StatePanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, color: forest, size: 30),
+          Icon(icon, color: primaryAccent(context), size: 30),
           const SizedBox(height: 12),
           Text(title, style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 6),
@@ -175,22 +273,22 @@ class StatusChip extends StatelessWidget {
     this.warning = false,
   });
   @override
-  Widget build(BuildContext context) => Chip(
-    avatar: Icon(
-      icon,
-      size: 17,
-      color: warning ? const Color(0xff925410) : forest,
-    ),
-    label: Text(
-      label,
-      style: TextStyle(
-        fontWeight: FontWeight.w600,
-        color: warning ? const Color(0xff925410) : forest,
+  Widget build(BuildContext context) {
+    final dark = isDarkTheme(context);
+    final fg = warning
+        ? (dark ? const Color(0xfff6c177) : const Color(0xff925410))
+        : (dark ? const Color(0xff9ad1b4) : forest);
+    final bg = warning
+        ? (dark ? const Color(0xff3d2a12) : const Color(0xfffff2dd))
+        : (dark ? const Color(0xff1d382e) : const Color(0xffe6f1e9));
+    return Chip(
+      avatar: Icon(icon, size: 17, color: fg),
+      label: Text(
+        label,
+        style: TextStyle(fontWeight: FontWeight.w600, color: fg),
       ),
-    ),
-    backgroundColor: warning
-        ? const Color(0xfffff2dd)
-        : const Color(0xffe6f1e9),
-    side: BorderSide.none,
-  );
+      backgroundColor: bg,
+      side: BorderSide.none,
+    );
+  }
 }

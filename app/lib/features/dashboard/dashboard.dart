@@ -5,6 +5,7 @@ import '../../app/async_view.dart';
 import '../../app/theme.dart';
 import '../../core/api.dart';
 import '../../core/catalog.dart';
+import '../../core/preferences.dart';
 import '../missions/mission_detail.dart';
 import '../missions/offers.dart';
 
@@ -18,6 +19,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
   String item = '';
   @override
   Widget build(BuildContext context) {
+    final s = ref.watch(preferencesProvider).strings;
     final path = '/dashboard${item.isEmpty ? '' : '?itemType=$item'}';
     final state = ref.watch(resourceProvider(path));
     final d = state.valueOrNull;
@@ -26,11 +28,13 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const PageHeading(
-          eyebrow: 'Coordinator workspace',
-          title: 'Operations overview',
-          subtitle:
-              'Stock, shelter demand and active missions across the workspace.',
+        PageHeading(
+          eyebrow: s.coordinatorWorkspace,
+          title: s.operationsOverview,
+          subtitle: s.t(
+            'Stock, shelter demand and active missions across the workspace.',
+            'कार्यक्षेत्र में स्टॉक, आश्रय मांग और सक्रिय मिशन।',
+          ),
         ),
         const SizedBox(height: 16),
         Wrap(
@@ -39,15 +43,15 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
           children: [
             DropdownButton<String>(
               value: item,
-              items: const [
-                DropdownMenuItem(value: '', child: Text('All items')),
-                DropdownMenuItem(value: 'BLANKET', child: Text('Blankets')),
-                DropdownMenuItem(value: 'JACKET', child: Text('Jackets')),
+              items: [
+                DropdownMenuItem(value: '', child: Text(s.allItems)),
+                DropdownMenuItem(value: 'BLANKET', child: Text(s.blankets)),
+                DropdownMenuItem(value: 'JACKET', child: Text(s.jackets)),
               ],
               onChanged: (v) => setState(() => item = v ?? ''),
             ),
             IconButton(
-              tooltip: 'Refresh dashboard',
+              tooltip: s.refresh,
               onPressed: () => ref.invalidate(resourceProvider(path)),
               icon: const Icon(Icons.refresh),
             ),
@@ -56,10 +60,13 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
         if (state.hasError)
           StatePanel(
             icon: Icons.cloud_off_outlined,
-            title: 'Unable to refresh',
+            title: s.unableToRefresh,
             text: d == null
                 ? state.error.toString()
-                : 'Showing last successful snapshot.',
+                : s.t(
+                    'Showing last successful snapshot.',
+                    'अंतिम सफल स्नैपशॉट दिखाया जा रहा है।',
+                  ),
           ),
         if (d == null && !state.hasError)
           const Center(child: CircularProgressIndicator()),
@@ -68,7 +75,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
             state.hasError
                 ? 'Stale · ${d['updatedAt']}'
                 : 'Snapshot · ${d['updatedAt']}',
-            style: const TextStyle(color: muted),
+            style: TextStyle(color: mutedColor(context)),
           ),
           const SizedBox(height: 12),
           LayoutBuilder(
@@ -97,7 +104,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                             children: [
                               Text(
                                 '${label(stock['itemType'])}s · ${bucket.value}',
-                                style: const TextStyle(color: muted),
+                                style: TextStyle(color: mutedColor(context)),
                               ),
                               Text(
                                 '${stock[bucket.key]}',
@@ -189,7 +196,7 @@ class EventTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Card(
     child: ListTile(
-      leading: const Icon(Icons.history, color: forest),
+      leading: Icon(Icons.history, color: primaryAccent(context)),
       title: Text(label(event['action']).replaceAll('_', ' ')),
       subtitle: Text(
         '${event['createdAt']} · ${event['actor']}'

@@ -6,6 +6,7 @@ import '../../app/actions.dart';
 import '../../app/theme.dart';
 import '../../core/api.dart';
 import '../../core/catalog.dart';
+import '../../core/preferences.dart';
 
 String label(Object? value) => (value ?? '')
     .toString()
@@ -23,17 +24,17 @@ class _OffersPageState extends ConsumerState<OffersPage> {
   String? urgency;
   @override
   Widget build(BuildContext context) {
+    final s = ref.watch(preferencesProvider).strings;
     final query = Uri(
       queryParameters: {'itemType': ?item, 'urgency': ?urgency},
     ).query;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const PageHeading(
-          eyebrow: 'Volunteer workspace',
-          title: 'Nearby missions',
-          subtitle:
-              'Browse available bundles and shelter needs in your workspace.',
+        PageHeading(
+          eyebrow: s.volunteerWorkspace,
+          title: s.nearbyMissions,
+          subtitle: s.nearbyMissionsSub,
         ),
         const SizedBox(height: 20),
         const VolunteerSummary(),
@@ -43,23 +44,29 @@ class _OffersPageState extends ConsumerState<OffersPage> {
           runSpacing: 8,
           children: [
             DropdownButton<String>(
-              hint: const Text('All items'),
+              hint: Text(s.allItems),
               value: item,
-              items: const [
-                DropdownMenuItem(value: '', child: Text('All items')),
-                DropdownMenuItem(value: 'BLANKET', child: Text('Blankets')),
-                DropdownMenuItem(value: 'JACKET', child: Text('Jackets')),
+              items: [
+                DropdownMenuItem(value: '', child: Text(s.allItems)),
+                DropdownMenuItem(value: 'BLANKET', child: Text(s.blankets)),
+                DropdownMenuItem(value: 'JACKET', child: Text(s.jackets)),
               ],
               onChanged: (v) => setState(() => item = v == '' ? null : v),
             ),
             DropdownButton<String>(
-              hint: const Text('All urgency'),
+              hint: Text(s.allUrgency),
               value: urgency,
-              items: const [
-                DropdownMenuItem(value: '', child: Text('All urgency')),
-                DropdownMenuItem(value: 'HIGH', child: Text('High')),
-                DropdownMenuItem(value: 'MEDIUM', child: Text('Medium')),
-                DropdownMenuItem(value: 'LOW', child: Text('Low')),
+              items: [
+                DropdownMenuItem(value: '', child: Text(s.allUrgency)),
+                DropdownMenuItem(
+                  value: 'HIGH',
+                  child: Text(s.enumLabel('HIGH')),
+                ),
+                DropdownMenuItem(
+                  value: 'MEDIUM',
+                  child: Text(s.enumLabel('MEDIUM')),
+                ),
+                DropdownMenuItem(value: 'LOW', child: Text(s.enumLabel('LOW'))),
               ],
               onChanged: (v) => setState(() => urgency = v == '' ? null : v),
             ),
@@ -69,10 +76,13 @@ class _OffersPageState extends ConsumerState<OffersPage> {
           path: '/offers${query.isEmpty ? '' : '?$query'}',
           builder: (context, rows) {
             if (rows.isEmpty) {
-              return const StatePanel(
+              return StatePanel(
                 icon: Icons.inventory_2_outlined,
-                title: 'No available missions',
-                text: 'Check back as bundles and shelter needs change.',
+                title: s.t('No available missions', 'कोई मिशन उपलब्ध नहीं'),
+                text: s.t(
+                  'Check back as bundles and shelter needs change.',
+                  'बंडल और आश्रय आवश्यकताएँ बदलने पर पुनः जांचें।',
+                ),
               );
             }
             return Column(
@@ -136,7 +146,7 @@ class VolunteerSummary extends ConsumerWidget {
                     state.hasError
                         ? 'Stale snapshot · ${data['updatedAt']}'
                         : 'Updated · ${data['updatedAt']}',
-                    style: const TextStyle(color: muted, fontSize: 12),
+                    style: TextStyle(color: mutedColor(context), fontSize: 12),
                   ),
                 ],
               ),
@@ -150,7 +160,7 @@ class VolunteerSummary extends ConsumerWidget {
                           m['planVersion'] != m['acknowledgedVersion']
                       ? Icons.warning_amber
                       : Icons.route_outlined,
-                  color: forest,
+                  color: primaryAccent(context),
                 ),
                 title: Text(
                   m['planChange'] != null &&
@@ -175,11 +185,12 @@ class VolunteerSummary extends ConsumerWidget {
   }
 }
 
-class OfferCard extends StatelessWidget {
+class OfferCard extends ConsumerWidget {
   final Json offer;
   const OfferCard({super.key, required this.offer});
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(preferencesProvider).strings;
     final point = offer['point'] as Json? ?? {};
     final shelter = offer['shelter'] as Json? ?? {};
     return Card(
@@ -193,11 +204,11 @@ class OfferCard extends StatelessWidget {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(
-                  '${offer['quantity']} ${label(offer['itemType'])}s',
+                  '${offer['quantity']} ${s.enumLabel(offer['itemType'])}${s.hi ? '' : 's'}',
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
                 StatusChip(
-                  '${label(offer['urgency'])} urgency',
+                  '${s.enumLabel(offer['urgency'])} ${s.t('urgency', 'प्राथमिकता')}',
                   icon: Icons.flag_outlined,
                   warning: offer['urgency'] == 'HIGH',
                 ),
@@ -206,20 +217,20 @@ class OfferCard extends StatelessWidget {
             const SizedBox(height: 12),
             LocationLine(
               icon: Icons.location_on_outlined,
-              caption: 'Pickup',
+              caption: s.t('Pickup', 'पिकअप'),
               name: point['name']?.toString() ?? '',
             ),
             const SizedBox(height: 8),
             LocationLine(
               icon: Icons.volunteer_activism_outlined,
-              caption: 'Shelter',
+              caption: s.t('Shelter', 'आश्रय'),
               name: shelter['name']?.toString() ?? '',
             ),
             if (offer['distanceKm'] is num)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(
-                  '${(offer['distanceKm'] as num).toStringAsFixed(1)} km estimated distance',
+                  '${(offer['distanceKm'] as num).toStringAsFixed(1)} km ${s.t('estimated distance', 'अनुमानित दूरी')}',
                 ),
               ),
             const SizedBox(height: 12),
@@ -229,7 +240,7 @@ class OfferCard extends StatelessWidget {
                 extra: offer,
               ),
               icon: const Icon(Icons.arrow_forward),
-              label: const Text('View mission'),
+              label: Text(s.viewMission),
             ),
           ],
         ),
@@ -252,16 +263,22 @@ class LocationLine extends StatelessWidget {
   Widget build(BuildContext context) => Row(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Icon(icon, color: forest, size: 22),
+      Icon(icon, color: primaryAccent(context), size: 22),
       const SizedBox(width: 10),
       Expanded(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(caption, style: const TextStyle(color: muted, fontSize: 12)),
+            Text(
+              caption,
+              style: TextStyle(color: mutedColor(context), fontSize: 12),
+            ),
             Text(
               name,
-              style: const TextStyle(fontWeight: FontWeight.w600, color: ink),
+              style: TextStyle(
+                fontWeight: FontWeight.w600,
+                color: inkColor(context),
+              ),
             ),
           ],
         ),
@@ -418,7 +435,10 @@ class MissionsPage extends StatelessWidget {
       if (claimed != null)
         Card(
           child: ListTile(
-            leading: const Icon(Icons.check_circle_outline, color: forest),
+            leading: Icon(
+              Icons.check_circle_outline,
+              color: primaryAccent(context),
+            ),
             title: Text(
               '${claimed!['initialQty']} ${label(claimed!['itemType'])}s reserved',
             ),

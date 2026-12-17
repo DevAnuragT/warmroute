@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/theme.dart';
+import '../../core/preferences.dart';
 import 'session.dart';
 
 class SignInPage extends ConsumerStatefulWidget {
@@ -67,6 +68,7 @@ class _SignInPageState extends ConsumerState<SignInPage> {
   @override
   Widget build(BuildContext context) {
     final session = ref.watch(sessionProvider);
+    final s = ref.watch(preferencesProvider).strings;
     final challenge = session.challenge != null;
     final busy = session.busy || resetting;
     return Scaffold(
@@ -90,17 +92,20 @@ class _SignInPageState extends ConsumerState<SignInPage> {
                         ],
                         Text(
                           reset
-                              ? 'Reset password'
+                              ? s.resetPassword
                               : challenge
-                              ? 'Complete sign in'
-                              : 'Sign in',
+                              ? s.completeSignIn
+                              : s.signIn,
                           style: Theme.of(context).textTheme.headlineMedium,
                         ),
                         const SizedBox(height: 8),
                         Text(
                           reset
-                              ? 'Use the verification code sent to your email.'
-                              : 'Access your approved relief workspace.',
+                              ? s.t(
+                                  'Use the verification code sent to your email.',
+                                  'अपने ईमेल पर भेजा गया सत्यापन कोड उपयोग करें।',
+                                )
+                              : s.signInSubtitle,
                         ),
                         const SizedBox(height: 24),
                         if (!challenge) ...[
@@ -109,12 +114,15 @@ class _SignInPageState extends ConsumerState<SignInPage> {
                             enabled: !busy && !codeSent,
                             keyboardType: TextInputType.emailAddress,
                             autofillHints: const [AutofillHints.email],
-                            decoration: const InputDecoration(
-                              labelText: 'Email address',
+                            decoration: InputDecoration(
+                              labelText: s.emailLabel,
                             ),
                             validator: (v) =>
                                 v == null || !v.trim().contains('@')
-                                ? 'Enter a valid email address'
+                                ? s.t(
+                                    'Enter a valid email address',
+                                    'मान्य ईमेल पता दर्ज करें',
+                                  )
                                 : null,
                           ),
                           const SizedBox(height: 16),
@@ -122,11 +130,11 @@ class _SignInPageState extends ConsumerState<SignInPage> {
                         if (reset && codeSent) ...[
                           TextFormField(
                             controller: code,
-                            decoration: const InputDecoration(
-                              labelText: 'Verification code',
+                            decoration: InputDecoration(
+                              labelText: s.verificationCode,
                             ),
                             validator: (v) => v == null || v.trim().isEmpty
-                                ? 'Enter the code'
+                                ? s.t('Enter the code', 'कोड दर्ज करें')
                                 : null,
                           ),
                           const SizedBox(height: 16),
@@ -142,14 +150,14 @@ class _SignInPageState extends ConsumerState<SignInPage> {
                             ],
                             decoration: InputDecoration(
                               labelText: challenge
-                                  ? 'Challenge response'
+                                  ? s.t('Challenge response', 'चुनौती उत्तर')
                                   : reset
-                                  ? 'New password'
-                                  : 'Password',
+                                  ? s.newPasswordLabel
+                                  : s.passwordLabel,
                               suffixIcon: IconButton(
                                 tooltip: hidden
-                                    ? 'Show password'
-                                    : 'Hide password',
+                                    ? s.t('Show password', 'पासवर्ड दिखाएँ')
+                                    : s.t('Hide password', 'पासवर्ड छिपाएँ'),
                                 onPressed: () =>
                                     setState(() => hidden = !hidden),
                                 icon: Icon(
@@ -159,8 +167,9 @@ class _SignInPageState extends ConsumerState<SignInPage> {
                                 ),
                               ),
                             ),
-                            validator: (v) =>
-                                v == null || v.isEmpty ? 'Enter a value' : null,
+                            validator: (v) => v == null || v.isEmpty
+                                ? s.t('Enter a value', 'मान दर्ज करें')
+                                : null,
                           ),
                           const SizedBox(height: 16),
                         ],
@@ -168,17 +177,20 @@ class _SignInPageState extends ConsumerState<SignInPage> {
                                 ? resetMessage
                                 : session.message ?? resetMessage)
                             case final msg?) ...[
-                          Text(msg, style: const TextStyle(color: muted)),
+                          Text(
+                            msg,
+                            style: TextStyle(color: mutedColor(context)),
+                          ),
                           const SizedBox(height: 12),
                         ],
                         FilledButton(
                           onPressed: busy ? null : submit,
                           child: Text(
                             busy
-                                ? 'Please wait…'
+                                ? s.pleaseWait
                                 : reset
-                                ? (codeSent ? 'Set new password' : 'Send code')
-                                : 'Sign in',
+                                ? (codeSent ? s.setNewPassword : s.sendCode)
+                                : s.signIn,
                           ),
                         ),
                         TextButton(
@@ -197,8 +209,8 @@ class _SignInPageState extends ConsumerState<SignInPage> {
                                 },
                           child: Text(
                             challenge || reset
-                                ? 'Back to sign in'
-                                : 'Forgot password?',
+                                ? s.backToSignIn
+                                : s.forgotPassword,
                           ),
                         ),
                       ],
@@ -230,9 +242,9 @@ class _SignInPageState extends ConsumerState<SignInPage> {
                           ),
                         ),
                         const SizedBox(height: 16),
-                        const Text(
-                          'Every blanket matters.',
-                          style: TextStyle(
+                        Text(
+                          s.tagline,
+                          style: const TextStyle(
                             color: Colors.white,
                             fontSize: 44,
                             fontWeight: FontWeight.w700,
@@ -267,6 +279,7 @@ class AccessPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(sessionProvider);
+    final s = ref.watch(preferencesProvider).strings;
     final config = session.phase == SessionPhase.unconfigured;
     return Scaffold(
       body: SafeArea(
@@ -282,25 +295,31 @@ class AccessPage extends ConsumerWidget {
                   const Brand(),
                   const SizedBox(height: 24),
                   Text(
-                    config ? 'Workspace setup required' : 'Access unavailable',
+                    config ? s.workspaceSetupRequired : s.accessUnavailable,
                     style: Theme.of(context).textTheme.headlineMedium,
                   ),
                   const SizedBox(height: 12),
                   Text(
                     config
-                        ? 'Configure the Cognito user pool, client and API URL at build time.'
+                        ? s.t(
+                            'Configure the Cognito user pool, client and API URL at build time.',
+                            'बिल्ड समय पर Cognito यूज़र पूल, क्लाइंट और API URL कॉन्फ़िगर करें।',
+                          )
                         : session.message ??
-                              'Contact your coordinator to request workspace access.',
+                              s.t(
+                                'Contact your coordinator to request workspace access.',
+                                'कार्यक्षेत्र पहुंच के लिए अपने समन्वयक से संपर्क करें।',
+                              ),
                   ),
                   if (!config) ...[
                     const SizedBox(height: 16),
                     FilledButton(
                       onPressed: session.loadProfile,
-                      child: const Text('Check access again'),
+                      child: Text(s.checkAccessAgain),
                     ),
                     TextButton(
                       onPressed: session.signOut,
-                      child: const Text('Sign out'),
+                      child: Text(s.signOut),
                     ),
                   ],
                 ],

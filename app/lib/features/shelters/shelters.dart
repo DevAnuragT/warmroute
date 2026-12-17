@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/async_view.dart';
 import '../../app/actions.dart';
 import '../../app/theme.dart';
+import '../../core/preferences.dart';
 import '../auth/session.dart';
 import '../missions/offers.dart';
 
@@ -11,6 +12,7 @@ class SheltersPage extends ConsumerWidget {
   const SheltersPage({super.key, this.assignedOnly = false});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(preferencesProvider).strings;
     final ids =
         (ref.watch(sessionProvider).profile?['assignedShelterIds'] as List? ??
                 const [])
@@ -19,10 +21,12 @@ class SheltersPage extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         PageHeading(
-          eyebrow: assignedOnly ? 'Shelter workspace' : 'Coordinator workspace',
-          title: assignedOnly ? 'Shelter overview' : 'Shelters',
-          subtitle:
-              'Review operational status and current supply requirements.',
+          eyebrow: assignedOnly ? s.shelterWorkspace : s.coordinatorWorkspace,
+          title: assignedOnly ? s.shelterOverview : s.sheltersTitle,
+          subtitle: s.t(
+            'Review operational status and current supply requirements.',
+            'संचालन स्थिति और वर्तमान आपूर्ति आवश्यकताएँ देखें।',
+          ),
         ),
         const SizedBox(height: 20),
         if (!assignedOnly)

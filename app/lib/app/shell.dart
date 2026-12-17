@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../core/preferences.dart';
 import '../features/auth/session.dart';
 import 'theme.dart';
 
@@ -59,6 +60,8 @@ class AppShell extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(sessionProvider);
+    final s = ref.watch(preferencesProvider).strings;
+    final dark = isDarkTheme(context);
     final items = navigation(session.role)
         .where(
           (item) =>
@@ -86,34 +89,42 @@ class AppShell extends ConsumerWidget {
                   horizontal: desktop ? 24 : 16,
                   vertical: 12,
                 ),
-                decoration: const BoxDecoration(
-                  color: Colors.white,
-                  border: Border(bottom: BorderSide(color: Color(0xffdce3dc))),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surface,
+                  border: Border(
+                    bottom: BorderSide(color: borderColor(context)),
+                  ),
                 ),
                 child: Row(
                   children: [
                     if (coordinatorMenu)
                       Builder(
                         builder: (context) => IconButton(
-                          tooltip: 'Workspace menu',
+                          tooltip: s.t('Workspace menu', 'कार्यक्षेत्र मेनू'),
                           icon: const Icon(Icons.menu),
                           onPressed: () => Scaffold.of(context).openDrawer(),
                         ),
                       ),
                     if (!desktop)
-                      const Brand()
+                      const Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Brand(),
+                        ),
+                      )
                     else
-                      Text(
-                        items[current].title,
-                        style: const TextStyle(
-                          color: forest,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
+                      Expanded(
+                        child: Text(
+                          s.navTitle(items[current].title),
+                          style: TextStyle(
+                            color: primaryAccent(context),
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
-                    const Spacer(),
                     IconButton(
-                      tooltip: 'My profile',
+                      tooltip: s.myProfile,
                       onPressed: () => context.go('/profile'),
                       icon: const Icon(Icons.account_circle_outlined),
                     ),
@@ -137,7 +148,7 @@ class AppShell extends ConsumerWidget {
                         for (final item in items)
                           ListTile(
                             leading: Icon(item.icon),
-                            title: Text(item.title),
+                            title: Text(s.navTitle(item.title)),
                             selected: item.path == items[current].path,
                             onTap: () {
                               Navigator.of(context).pop();
@@ -154,7 +165,7 @@ class AppShell extends ConsumerWidget {
               if (desktop)
                 Container(
                   width: 232,
-                  color: forest,
+                  color: dark ? darkSurface : forest,
                   child: SafeArea(
                     child: Padding(
                       padding: const EdgeInsets.all(16),
@@ -166,9 +177,9 @@ class AppShell extends ConsumerWidget {
                             child: Brand(light: true),
                           ),
                           const SizedBox(height: 24),
-                          const Text(
-                            'WORKSPACE',
-                            style: TextStyle(
+                          Text(
+                            s.workspace,
+                            style: const TextStyle(
                               color: Color(0xffb9cec3),
                               fontSize: 12,
                               letterSpacing: 1.4,
@@ -181,7 +192,7 @@ class AppShell extends ConsumerWidget {
                               child: Material(
                                 color: n == current
                                     ? const Color(0xff30564a)
-                                    : forest,
+                                    : (dark ? darkSurface : forest),
                                 borderRadius: BorderRadius.circular(10),
                                 child: ListTile(
                                   shape: RoundedRectangleBorder(
@@ -192,7 +203,7 @@ class AppShell extends ConsumerWidget {
                                     color: n == current ? orange : Colors.white,
                                   ),
                                   title: Text(
-                                    items[n].title,
+                                    s.navTitle(items[n].title),
                                     style: const TextStyle(
                                       color: Colors.white,
                                       fontWeight: FontWeight.w600,
@@ -212,7 +223,7 @@ class AppShell extends ConsumerWidget {
                             ),
                           ),
                           Text(
-                            session.role.replaceAll('_', ' '),
+                            s.enumLabel(session.role).replaceAll('_', ' '),
                             style: const TextStyle(
                               color: Color(0xffb9cec3),
                               fontSize: 12,
@@ -232,7 +243,7 @@ class AppShell extends ConsumerWidget {
                     for (final item in items)
                       NavigationRailDestination(
                         icon: Icon(item.icon),
-                        label: Text(item.title),
+                        label: Text(s.navTitle(item.title)),
                       ),
                   ],
                 ),
@@ -247,7 +258,7 @@ class AppShell extends ConsumerWidget {
                     for (final item in items)
                       NavigationDestination(
                         icon: Icon(item.icon),
-                        label: item.title,
+                        label: s.navTitle(item.title),
                       ),
                   ],
                 )
