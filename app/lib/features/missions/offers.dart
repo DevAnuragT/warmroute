@@ -7,6 +7,7 @@ import '../../app/theme.dart';
 import '../../core/api.dart';
 import '../../core/catalog.dart';
 import '../../core/preferences.dart';
+import '../map/external_maps.dart';
 
 String label(Object? value) => (value ?? '')
     .toString()
@@ -229,21 +230,44 @@ class OfferCard extends ConsumerWidget {
               caption: s.t('Shelter', 'आश्रय'),
               name: shelter['name']?.toString() ?? '',
             ),
-            if (offer['distanceKm'] is num)
+            if (offer['distanceKm'] is num || offer['routeDistanceKm'] is num)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(
-                  '${(offer['distanceKm'] as num).toStringAsFixed(1)} km ${s.t('estimated distance', 'अनुमानित दूरी')}',
+                  [
+                    if (offer['distanceKm'] is num)
+                      '${(offer['distanceKm'] as num).toStringAsFixed(1)} km ${s.t('estimated distance', 'अनुमानित दूरी')}',
+                    if (offer['routeDistanceKm'] is num)
+                      '${(offer['routeDistanceKm'] as num).toStringAsFixed(1)} km ${s.routeLeg}',
+                  ].join(' · '),
                 ),
               ),
             const SizedBox(height: 12),
-            OutlinedButton.icon(
-              onPressed: () => context.go(
-                '/volunteer/offer/${Uri.encodeComponent(offer['bundleId'].toString())}?shelterId=${Uri.encodeQueryComponent(shelter['shelterId'].toString())}',
-                extra: offer,
-              ),
-              icon: const Icon(Icons.arrow_forward),
-              label: Text(s.viewMission),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: () => context.go(
+                    '/volunteer/offer/${Uri.encodeComponent(offer['bundleId'].toString())}?shelterId=${Uri.encodeQueryComponent(shelter['shelterId'].toString())}',
+                    extra: offer,
+                  ),
+                  icon: const Icon(Icons.arrow_forward),
+                  label: Text(s.viewMission),
+                ),
+                TextButton.icon(
+                  onPressed: () => openExternalMaps(
+                    originLat: toDouble(point['lat']),
+                    originLng: toDouble(point['lng']),
+                    destLat: toDouble(shelter['lat']),
+                    destLng: toDouble(shelter['lng']),
+                    query:
+                        "${shelter['name'] ?? ''} ${shelter['address'] ?? ''}",
+                  ),
+                  icon: const Icon(Icons.directions_outlined, size: 18),
+                  label: Text(s.directions),
+                ),
+              ],
             ),
           ],
         ),

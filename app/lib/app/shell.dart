@@ -15,6 +15,7 @@ class NavItem {
 List<NavItem> navigation(String role) => switch (role) {
   'VOLUNTEER' => const [
     NavItem('Home', '/volunteer/home', Icons.home_outlined),
+    NavItem('Map', '/volunteer/map', Icons.map_outlined),
     NavItem('Missions', '/volunteer/missions', Icons.route_outlined),
     NavItem('Profile', '/profile', Icons.person_outline),
   ],

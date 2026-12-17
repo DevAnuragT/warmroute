@@ -59,7 +59,8 @@ challenges are not implemented.
 
 | Location | Work |
 | --- | --- |
-| `lib/features/missions/` | Offers, claim, custody detail and mission history |
+| `lib/features/missions/` | Offers, claim, custody detail, QR handover and mission history |
+| `lib/features/map/` | Volunteer proximity map canvas, list-first fallback and external Maps links |
 | `lib/features/inventory/` | Point and donation forms, custody views |
 | `lib/features/shelters/` | Directory and demand forms |
 | `lib/features/dashboard/` | Coordinator dashboard and activity |
@@ -69,8 +70,8 @@ challenges are not implemented.
 
 ## Verification
 
-`flutter analyze`, `flutter test` (23 unit and widget tests covering durable retry
+`flutter analyze`, `flutter test` (26 unit and widget tests covering durable retry
 recovery, identity/scope guards, role routing, custody UI, Hindi localization,
-dark mode, Impact analytics, scoped offline read cache, and QR handover
-verification), `flutter build web --release`, and `flutter build apk --release`
-(`android-arm64`) passed locally with Flutter 3.41.9.
+dark mode, Impact analytics, scoped offline read cache, QR handover
+verification, and proximity map / external navigation), `flutter build web --release`,
+and `flutter build apk --release` (`android-arm64`) passed locally with Flutter 3.41.9.

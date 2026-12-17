@@ -15,15 +15,16 @@ import (
 )
 
 type Offer struct {
-	Point         domain.Point   `json:"point"`
-	Shelter       domain.Shelter `json:"shelter"`
-	BundleID      string         `json:"bundleId"`
-	BundleVersion int64          `json:"bundleVersion"`
-	ItemType      string         `json:"itemType"`
-	Quantity      int64          `json:"quantity"`
-	Urgency       string         `json:"urgency"`
-	UncoveredNeed int64          `json:"uncoveredNeed"`
-	DistanceKm    *float64       `json:"distanceKm,omitempty"`
+	Point           domain.Point   `json:"point"`
+	Shelter         domain.Shelter `json:"shelter"`
+	BundleID        string         `json:"bundleId"`
+	BundleVersion   int64          `json:"bundleVersion"`
+	ItemType        string         `json:"itemType"`
+	Quantity        int64          `json:"quantity"`
+	Urgency         string         `json:"urgency"`
+	UncoveredNeed   int64          `json:"uncoveredNeed"`
+	DistanceKm      *float64       `json:"distanceKm,omitempty"`
+	RouteDistanceKm *float64       `json:"routeDistanceKm,omitempty"`
 }
 
 type offerRank struct {
@@ -119,7 +120,8 @@ func (r Reads) offers(ctx context.Context, actor domain.Actor, page pageRequest,
 					continue
 				}
 				value := Offer{Point: point, Shelter: target.shelter, BundleID: bundle.BundleID, BundleVersion: bundle.Version,
-					ItemType: bundle.ItemType, Quantity: bundle.Quantity, Urgency: target.demand.Urgency, UncoveredNeed: need, DistanceKm: distance}
+					ItemType: bundle.ItemType, Quantity: bundle.Quantity, Urgency: target.demand.Urgency, UncoveredNeed: need,
+					DistanceKm: distance, RouteDistanceKm: legDistance(point, target.shelter)}
 				rank := offerRank{Urgency: urgencyRank(value.Urgency), DistanceUnknown: distance == nil,
 					Key: point.PointID + "#" + bundle.BundleID + "#" + target.shelter.ShelterID}
 				if distance != nil {
@@ -241,5 +243,15 @@ func estimateDistance(origin *domain.Coordinates, point domain.Point) *float64 {
 		return nil
 	}
 	km := domain.DistanceKm(*origin, *pos)
+	return &km
+}
+
+func legDistance(point domain.Point, shelter domain.Shelter) *float64 {
+	p := domain.Position(point.Lat, point.Lng)
+	s := domain.Position(shelter.Lat, shelter.Lng)
+	if p == nil || s == nil {
+		return nil
+	}
+	km := domain.DistanceKm(*p, *s)
 	return &km
 }

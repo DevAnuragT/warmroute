@@ -7,6 +7,7 @@ import '../features/auth/sign_in.dart';
 import '../features/inventory/inventory.dart';
 import '../features/dashboard/dashboard.dart';
 import '../features/lab/lab.dart';
+import '../features/map/map_page.dart';
 import '../features/missions/mission_detail.dart';
 import '../features/missions/offers.dart';
 import '../features/profile/profile.dart';
@@ -79,6 +80,10 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/volunteer/home',
             builder: (_, _) => const PageFrame(child: OffersPage()),
+          ),
+          GoRoute(
+            path: '/volunteer/map',
+            builder: (_, _) => const PageFrame(child: VolunteerMapPage()),
           ),
           GoRoute(
             path: '/volunteer/offer/:bundleId',

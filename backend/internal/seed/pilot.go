@@ -60,17 +60,21 @@ func PilotWithWrites(ctx context.Context, store repository.Store, scope string, 
 		user.UserID, user.Active, user.Versioned = user.CognitoSub, true, initial
 		create(repository.Users, scope, user.UserID, user)
 	}
+	coord := func(lat, lng float64) (*float64, *float64) { return &lat, &lng }
+	gpLat, gpLng := coord(28.5597, 77.2069)
+	aiLat, aiLng := coord(28.5672, 77.2100)
+	sjLat, sjLng := coord(28.5680, 77.2066)
 	create(repository.CollectionPoints, scope, PointID, domain.Point{
 		Versioned: initial, PointID: PointID, Name: "Green Park Collection Point · Demo",
-		Address: "Green Park, New Delhi", Open: true,
+		Address: "Green Park, New Delhi", Lat: gpLat, Lng: gpLng, Open: true,
 	})
 	shelters := []struct {
 		directory domain.Shelter
 		need      int64
 		urgency   string
 	}{
-		{domain.Shelter{Versioned: initial, ShelterID: PrimaryShelterID, Name: "AIIMS Night Shelter · Demo", Address: "Near AIIMS, New Delhi", Open: true}, 40, "HIGH"},
-		{domain.Shelter{Versioned: initial, ShelterID: AlternativeShelterID, Name: "Safdarjung Night Shelter · Demo", Address: "Near Safdarjung Hospital, New Delhi", Open: true}, 30, "MEDIUM"},
+		{domain.Shelter{Versioned: initial, ShelterID: PrimaryShelterID, Name: "AIIMS Night Shelter · Demo", Address: "Near AIIMS, New Delhi", Lat: aiLat, Lng: aiLng, Open: true}, 40, "HIGH"},
+		{domain.Shelter{Versioned: initial, ShelterID: AlternativeShelterID, Name: "Safdarjung Night Shelter · Demo", Address: "Near Safdarjung Hospital, New Delhi", Lat: sjLat, Lng: sjLng, Open: true}, 30, "MEDIUM"},
 	}
 	for _, shelter := range shelters {
 		id := shelter.directory.ShelterID

@@ -8,6 +8,7 @@ import '../../core/api.dart';
 import '../../core/catalog.dart';
 import '../../core/preferences.dart';
 import '../auth/session.dart';
+import '../map/external_maps.dart';
 import 'handover_qr.dart';
 import 'offers.dart';
 
@@ -323,10 +324,27 @@ class MissionDetail extends ConsumerWidget {
                     '${str.t('Mission', 'मिशन')} · $id',
                     style: TextStyle(color: mutedColor(context)),
                   ),
-                  Text(
-                    m['pickupPoint'] is Json
-                        ? "Pickup · ${m['pickupPoint']['name']} · ${m['pickupPoint']['address']}"
-                        : "Pickup point · ${m['pointId']}",
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          m['pickupPoint'] is Json
+                              ? "Pickup · ${m['pickupPoint']['name']} · ${m['pickupPoint']['address']}"
+                              : "Pickup point · ${m['pointId']}",
+                        ),
+                      ),
+                      if (m['pickupPoint'] is Json)
+                        IconButton(
+                          tooltip: str.openInMaps,
+                          icon: const Icon(Icons.directions_outlined),
+                          onPressed: () => openExternalMaps(
+                            destLat: toDouble(m['pickupPoint']['lat']),
+                            destLng: toDouble(m['pickupPoint']['lng']),
+                            query:
+                                "${m['pickupPoint']['name']} ${m['pickupPoint']['address']}",
+                          ),
+                        ),
+                    ],
                   ),
                   const SizedBox(height: 12),
                   Text(

@@ -66,6 +66,7 @@ one bundle and races pickup against pre-pickup cancellation.
 
 ## Implemented P1/P2 extensions
 
+- **`F14` Network proximity map & external navigation**: Volunteer Map tab (`/volunteer/map`), straight-line proximity leg (`routeDistanceKm` & reference-origin `?lat=&lng=`), spatial marker canvas with list-first fallback when coordinates are absent, and 1-tap external Google Maps directions via `url_launcher` (no external tile server/key required).
 - **`F16` Reservation expiry**: Unpicked claims expire after `DefaultReservationTTL` (`30m`) via conditional transactions driven by the EventBridge `ReservationExpiry` `rate(5 minutes)` schedule (`WarmRouteReconcileFunction`) without relying on DynamoDB TTL.
 - **`F17` Hindi localization & Dark Mode**: Language (`English` / `हिन्दी`) and Appearance (`Light` / `Dark`) toggles on Profile with persisted preferences.
 - **`F18` Scoped offline read-only cache**: Read snapshots cached per `(pool, client, api, orgId, workspaceId, role, userId)` in secure storage, cleared on sign-out, displaying `Offline — read only` with write actions disabled when stale/offline.

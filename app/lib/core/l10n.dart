@@ -51,6 +51,7 @@ class AppStrings {
 
   String navTitle(String english) => switch (english) {
     'Home' => t('Home', 'होम'),
+    'Map' => t('Map', 'मानचित्र'),
     'Missions' => t('Missions', 'मिशन'),
     'Overview' => t('Overview', 'अवलोकन'),
     'Inventory' => t('Inventory', 'इन्वेंटरी'),
@@ -198,6 +199,16 @@ class AppStrings {
   String get copyCode => t('Copy code', 'कोड कॉपी करें');
   String get qrCopied =>
       t('Handover code copied.', 'सुपुर्दगी कोड कॉपी किया गया।');
+  String get networkMap =>
+      t('Network map & proximity', 'नेटवर्क मानचित्र और दूरी');
+  String get networkMapSub => t(
+    'Straight-line pickup/shelter proximity with external navigation.',
+    'सीधी दूरी के साथ पिकअप/आश्रय मानचित्र और बाहरी नेविगेशन।',
+  );
+  String get openInMaps => t('Open in Maps', 'मैप्स में खोलें');
+  String get directions => t('Directions', 'दिशा-निर्देश');
+  String get routeLeg => t('route leg', 'मार्ग दूरी');
+  String get referenceOrigin => t('Reference hub', 'संदर्भ केंद्र');
 }
 
 enum LocaleCode { en, hi }

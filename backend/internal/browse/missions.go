@@ -19,10 +19,12 @@ type MissionView struct {
 }
 
 type MissionLocation struct {
-	PointID   string `json:"pointId,omitempty"`
-	ShelterID string `json:"shelterId,omitempty"`
-	Name      string `json:"name"`
-	Address   string `json:"address"`
+	PointID   string   `json:"pointId,omitempty"`
+	ShelterID string   `json:"shelterId,omitempty"`
+	Name      string   `json:"name"`
+	Address   string   `json:"address"`
+	Lat       *float64 `json:"lat,omitempty"`
+	Lng       *float64 `json:"lng,omitempty"`
 }
 
 func (r Reads) Mission(ctx context.Context, actor domain.Actor, missionID string) (MissionView, error) {
@@ -58,7 +60,7 @@ func (r Reads) missionLocations(ctx context.Context, scope string, view *Mission
 	var point domain.Point
 	err := r.Store.Get(ctx, repository.Key{Table: repository.CollectionPoints, PK: scope, SK: view.PointID}, &point)
 	if err == nil {
-		view.PickupPoint = &MissionLocation{PointID: point.PointID, Name: point.Name, Address: point.Address}
+		view.PickupPoint = &MissionLocation{PointID: point.PointID, Name: point.Name, Address: point.Address, Lat: point.Lat, Lng: point.Lng}
 	} else if !errors.Is(err, repository.ErrNotFound) {
 		return err
 	}
@@ -85,7 +87,7 @@ func (r Reads) missionLocations(ctx context.Context, scope string, view *Mission
 		if err != nil {
 			return err
 		}
-		view.Locations = append(view.Locations, MissionLocation{ShelterID: shelter.ShelterID, Name: shelter.Name, Address: shelter.Address})
+		view.Locations = append(view.Locations, MissionLocation{ShelterID: shelter.ShelterID, Name: shelter.Name, Address: shelter.Address, Lat: shelter.Lat, Lng: shelter.Lng})
 	}
 	return nil
 }
