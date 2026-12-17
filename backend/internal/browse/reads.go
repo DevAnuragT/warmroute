@@ -87,7 +87,9 @@ func (r Reads) Handle(ctx context.Context, actor domain.Actor, route string, que
 	case "GET /v1/events":
 		return r.events(ctx, actor, page, query)
 	case "GET /v1/dashboard":
-		return r.dashboard(ctx, actor, query["itemType"])
+		return r.dashboard(ctx, actor, query)
+	case "GET /v1/analytics":
+		return r.analytics(ctx, actor, query)
 	case "GET /v1/offers":
 		return r.offers(ctx, actor, page, query)
 	default:

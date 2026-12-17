@@ -87,7 +87,7 @@ func (a API) Handle(ctx context.Context, req events.APIGatewayV2HTTPRequest) (ou
 			return invalidBody(id), nil
 		}
 		result, err = a.Reservations.Cancel(ctx, actor, req.PathParameters["id"], input, requestKey(req.Headers), id)
-	case "GET /v1/collection-points", "GET /v1/shelters", "GET /v1/inventory", "GET /v1/offers", "GET /v1/missions", "GET /v1/events", "GET /v1/dashboard":
+	case "GET /v1/collection-points", "GET /v1/shelters", "GET /v1/inventory", "GET /v1/offers", "GET /v1/missions", "GET /v1/events", "GET /v1/dashboard", "GET /v1/analytics":
 		value, err := a.Browse.Handle(ctx, actor, req.RouteKey, req.QueryStringParameters)
 		if err != nil {
 			return failure(id, err), nil

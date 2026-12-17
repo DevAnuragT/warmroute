@@ -17,14 +17,49 @@ class DashboardPage extends ConsumerStatefulWidget {
 
 class _DashboardPageState extends ConsumerState<DashboardPage> {
   String item = '';
+  String window = '';
+
+  String _dashboardPath() {
+    final now = DateTime.now().toUtc();
+    String? startDate;
+    String? endDate;
+    if (window == 'today') {
+      startDate = _utcDate(now);
+      endDate = startDate;
+    } else if (window == '7d') {
+      startDate = _utcDate(now.subtract(const Duration(days: 6)));
+      endDate = _utcDate(now);
+    }
+    return Uri(
+      path: '/dashboard',
+      queryParameters: {
+        if (item.isNotEmpty) 'itemType': item,
+        'startDate': ?startDate,
+        'endDate': ?endDate,
+      },
+    ).toString();
+  }
+
+  static String _utcDate(DateTime value) {
+    final mm = value.month.toString().padLeft(2, '0');
+    final dd = value.day.toString().padLeft(2, '0');
+    return '${value.year}-$mm-$dd';
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = ref.watch(preferencesProvider).strings;
-    final path = '/dashboard${item.isEmpty ? '' : '?itemType=$item'}';
+    final path = _dashboardPath();
     final state = ref.watch(resourceProvider(path));
     final d = state.valueOrNull;
     List<Json> rows(String key) =>
         (d?[key] as List? ?? const []).whereType<Json>().toList();
+    final analytics = d?['analytics'] is Json
+        ? d!['analytics'] as Json
+        : const <String, dynamic>{};
+    final analyticsDays = (analytics['byDate'] as List? ?? const [])
+        .whereType<Json>()
+        .toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -49,6 +84,15 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                 DropdownMenuItem(value: 'JACKET', child: Text(s.jackets)),
               ],
               onChanged: (v) => setState(() => item = v ?? ''),
+            ),
+            DropdownButton<String>(
+              value: window,
+              items: [
+                DropdownMenuItem(value: '', child: Text(s.allDates)),
+                DropdownMenuItem(value: 'today', child: Text(s.todayUtc)),
+                DropdownMenuItem(value: '7d', child: Text(s.last7DaysUtc)),
+              ],
+              onChanged: (v) => setState(() => window = v ?? ''),
             ),
             IconButton(
               tooltip: s.refresh,
@@ -180,6 +224,62 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
             ),
           const SizedBox(height: 16),
           Text(
+            s.impactAnalytics,
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              _AnalyticsStatCard(
+                label: s.confirmedDelivered,
+                value: '${analytics['deliveredQty'] ?? 0}',
+                detail:
+                    '${analytics['deliveredEvents'] ?? 0} ${s.t('confirmed receipts', 'पुष्ट रसीदें')}',
+              ),
+              _AnalyticsStatCard(
+                label: s.uncoveredNeed,
+                value: '${analytics['uncoveredNeed'] ?? 0}',
+                detail:
+                    '${analytics['outstandingNeed'] ?? 0} ${s.t('need', 'मांग')} · ${analytics['committedNeed'] ?? 0} ${s.t('committed', 'निर्धारित')}',
+              ),
+              _AnalyticsStatCard(
+                label: s.returnedCargo,
+                value: '${analytics['returnedQty'] ?? 0}',
+                detail:
+                    '${analytics['claimedQty'] ?? 0} ${s.t('claimed', 'आरक्षित')}',
+              ),
+              _AnalyticsStatCard(
+                label: s.expiredOrCancelled,
+                value:
+                    '${(analytics['expiredCount'] as num? ?? 0).toInt() + (analytics['cancelledCount'] as num? ?? 0).toInt()}',
+                detail:
+                    '${analytics['expiredCount'] ?? 0} ${s.t('expired', 'समाप्त')} · ${analytics['cancelledCount'] ?? 0} ${s.t('cancelled', 'रद्द')}',
+              ),
+            ],
+          ),
+          if (analyticsDays.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              s.dailyBreakdown,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            for (final day in analyticsDays.take(7))
+              Card(
+                child: ListTile(
+                  title: Text('${day['date']}'),
+                  subtitle: Text(
+                    '${s.t('Delivered', 'वितरित')} ${day['deliveredQty'] ?? 0}'
+                    ' · ${s.t('Claimed', 'आरक्षित')} ${day['claimedQty'] ?? 0}'
+                    ' · ${s.t('Returned', 'वापस')} ${day['returnedQty'] ?? 0}'
+                    ' · ${s.t('Expired', 'समाप्त')} ${day['expiredCount'] ?? 0}',
+                  ),
+                ),
+              ),
+          ],
+          const SizedBox(height: 16),
+          Text(
             'Recent activity',
             style: Theme.of(context).textTheme.titleLarge,
           ),
@@ -188,6 +288,42 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
       ],
     );
   }
+}
+
+class _AnalyticsStatCard extends StatelessWidget {
+  final String label;
+  final String value;
+  final String detail;
+  const _AnalyticsStatCard({
+    required this.label,
+    required this.value,
+    required this.detail,
+  });
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 210,
+    child: Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: TextStyle(color: mutedColor(context))),
+            const SizedBox(height: 4),
+            Text(value, style: Theme.of(context).textTheme.headlineMedium),
+            const SizedBox(height: 2),
+            Text(
+              detail,
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: mutedColor(context)),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 class EventTile extends StatelessWidget {

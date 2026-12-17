@@ -57,6 +57,7 @@ type Dashboard struct {
 	ExceptionCount     int               `json:"exceptionCount"`
 	ActiveMissions     []domain.Mission  `json:"activeMissions"`
 	RecentEvents       []Event           `json:"recentEvents"`
+	Analytics          Analytics         `json:"analytics"`
 }
 
 func (r Reads) events(ctx context.Context, actor domain.Actor, page pageRequest, query map[string]string) (Page[Event], error) {
@@ -134,9 +135,10 @@ func missionKey(scope, id string) repository.Key {
 	return repository.Key{Table: repository.Missions, PK: scope, SK: id}
 }
 
-func (r Reads) dashboard(ctx context.Context, actor domain.Actor, item string) (Dashboard, error) {
-	if !validItem(item) {
-		return Dashboard{}, badQuery("Provide a supported item type.")
+func (r Reads) dashboard(ctx context.Context, actor domain.Actor, query map[string]string) (Dashboard, error) {
+	item, startDate, endDate, err := parseAnalyticsFilters(query)
+	if err != nil {
+		return Dashboard{}, err
 	}
 	result := Dashboard{
 		Stock: []Stock{}, StockByPoint: []StockAtPoint{}, Demand: []DemandAtShelter{},
@@ -157,13 +159,8 @@ func (r Reads) dashboard(ctx context.Context, actor domain.Actor, item string) (
 	if err != nil {
 		return Dashboard{}, err
 	}
-	byShelter := make(map[string]domain.Shelter, len(shelters))
-	for _, shelter := range shelters {
-		if actor.User.Role == domain.ShelterManager && !slices.Contains(actor.User.AssignedShelterIDs, shelter.ShelterID) ||
-			actor.User.Role == domain.Volunteer && (!shelter.Open || !assigned(actor.User.AssignedShelterIDs, shelter.ShelterID)) {
-			continue
-		}
-		byShelter[shelter.ShelterID] = shelter
+	byShelter := visibleShelters(actor, shelters)
+	for _, shelter := range byShelter {
 		if shelter.Open {
 			result.OperatingShelters++
 		}
@@ -211,6 +208,11 @@ func (r Reads) dashboard(ctx context.Context, actor domain.Actor, item string) (
 		}
 		result.RecentEvents = recent.Items
 	}
+	analytics, err := r.buildAnalytics(ctx, actor, item, startDate, endDate, byShelter, demands)
+	if err != nil {
+		return Dashboard{}, err
+	}
+	result.Analytics = analytics
 	result.UpdatedAt = domain.SortTime(time.Now())
 	return result, nil
 }

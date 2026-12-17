@@ -34,6 +34,10 @@ class AppStrings {
     'SHELTER_MANAGER': 'आश्रय प्रबंधक',
     'RECEIPT_DISCREPANCY': 'प्राप्ति विसंगति',
     'RETURN_REQUESTED': 'वापसी अनुरोध',
+    'RECEIPT_CONFIRMED': 'रसीद पुष्ट',
+    'RECEIPT_RESOLVED': 'रसीद सुलझी',
+    'CARGO_RETURNED': 'सामग्री वापस',
+    'EXPIRE_RESERVATION': 'आरक्षण समाप्त',
   };
 
   String enumLabel(Object? value) {
@@ -165,6 +169,20 @@ class AppStrings {
   String get shelterOverview => t('Shelter overview', 'आश्रय अवलोकन');
   String get activityTitle => t('Activity', 'गतिविधि');
   String get operationsLab => t('Operations Lab', 'ऑपरेशंस लैब');
+  String get impactAnalytics => t('Impact analytics', 'प्रभाव विश्लेषण');
+  String get allDates => t('All dates', 'सभी तिथियाँ');
+  String get todayUtc => t('Today (UTC)', 'आज (UTC)');
+  String get last7DaysUtc => t('Last 7 days', 'पिछले 7 दिन');
+  String get confirmedDelivered => t('Confirmed delivered', 'पुष्ट वितरण');
+  String get uncoveredNeed => t('Uncovered need', 'अपूर्ण मांग');
+  String get returnedCargo => t('Returned cargo', 'वापस सामग्री');
+  String get expiredOrCancelled => t('Expired / cancelled', 'समाप्त / रद्द');
+  String get dailyBreakdown =>
+      t('Daily delivery summary', 'दैनिक वितरण सारांश');
+  String get offlineReadOnly =>
+      t('Offline — read only', 'ऑफ़लाइन — केवल पढ़ने योग्य');
+  String get cachedSnapshotLabel =>
+      t('Cached snapshot', 'कैश किया गया स्नैपशॉट');
 }
 
 enum LocaleCode { en, hi }

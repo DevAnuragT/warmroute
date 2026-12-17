@@ -55,16 +55,17 @@ P1/P2 remain pending until P0 release gates pass. Use ARTEMIS exploration before
 - Built the configured `android-arm64` release APK (`26M`), installed it on `emulator-5554`, and verified live Cognito sign-in across all three roles against the `ap-south-1` backend: `COORDINATOR` (`Operations overview`, `Blankets · Available 50`), `VOLUNTEER` (`Nearby missions`, `70 uncovered items · 2 operating shelters`, `10 Blankets` and `40 Blankets` offers), and `SHELTER_MANAGER` (`Shelter overview`, `AIIMS Night Shelter · Demo`, `Outstanding 40 · Incoming 0 · Uncovered 40`).
 - Measured live `ap-south-1` polling refresh latencies across 5 warm rounds per route: `COORDINATOR GET /dashboard` median `124ms` (`61–237ms`, cold `211ms`), `GET /events` median `103ms` (`69–126ms`), `VOLUNTEER GET /offers` median `67ms` (`61–103ms`), `GET /missions` median `97ms` (`51–107ms`), `SHELTER_MANAGER GET /shelters` median `71ms` (`60–111ms`).
 
-### Milestone 6 P1 polish (F17 & F16 complete locally)
+### Milestone 6 P1/P2 polish (F17, F16 & F21 complete locally)
 
 - Implemented `F17` Hindi localization (`app/lib/core/l10n.dart`, `app/lib/core/preferences.dart`) and UI blueprint Dark Mode (`#101C18` background, `#1B2B24` surface, `#F4F5EF` text in `app/lib/app/theme.dart`) with Language (`English` / `हिन्दी`) and Appearance (`Light` / `Dark`) toggles on Profile.
 - Fixed `Brand` / `AppShell` header overflow on narrow (`360px`) and desktop (`1280px`) layouts and scoped `PendingWrites._queue` per instance for Zone safety.
 - Implemented `F16` Reservation expiry (`DefaultReservationTTL = 30m` stored as `expiresAt` on `Claim`, cleared on `Pickup`/`Cancel`/`Reconcile`, `ExpireScope`/`ExpireMission` conditional cancellation in `backend/internal/service/expiry.go`, EventBridge `rate(5 minutes)` schedule dispatch in `transport.Worker` / `cmd/reconcile` / `infra/template.yaml`, and `expiresAt` display on `MissionDetail`).
-- Verified with `go test -race ./...`, `go vet ./...`, DynamoDB Local `./tests` (including `TestReservationExpiryAndPickupRace` racing `Pickup` vs `ExpireScope`), `sam validate --lint`, `sam build`, `dart format`, `flutter analyze`, 17 passing Flutter tests, `flutter build web --release`, and `flutter build apk --release` (`android-arm64`).
+- Implemented `F21` Impact analytics (`backend/internal/browse/analytics.go`, `GET /v1/analytics`, `Analytics` summary on `GET /v1/dashboard`, `startDate`/`endDate`/`itemType` filtering, role-scoped actual deliveries/returns/claims/expirations/uncovered need with zero inferred beneficiaries, and `Impact analytics` cards + date breakdown in `app/lib/features/dashboard/dashboard.dart`).
+- Verified with `go test -race ./...`, `go vet ./...`, DynamoDB Local `./tests` (including `TestReservationExpiryAndPickupRace` racing `Pickup` vs `ExpireScope`), `sam validate --lint`, `sam build`, `dart format`, `flutter analyze`, 18 passing Flutter tests, `flutter build web --release`, and `flutter build apk --release` (`android-arm64`).
 
 ### Pending
 
-- Deploy the new `F16`/`F17` changes to `warmroute-pilot` and Amplify Hosting if desired (the deployed P0 pilot at https://main.d2hz0rru7x63hc.amplifyapp.com was left untouched while AFK).
+- Deploy the new `F16`/`F17`/`F21` changes to `warmroute-pilot` and Amplify Hosting if desired (the deployed P0 pilot at https://main.d2hz0rru7x63hc.amplifyapp.com was left untouched while AFK).
 - Verify https://main.d2hz0rru7x63hc.amplifyapp.com interactively in Chrome (requires `chrome://inspect/#remote-debugging` if automated via DevTools) and record the release demo.
 - ARTEMIS Android UI automation requires a configured multimodal provider credential. It must be added to `/Users/anurag/artemis/.env` or the MCP server environment, then the MCP server must be restarted. The `medium_phone` emulator is available for local launch checks.
-- Remaining P1/P2 stretch items (`F14` Maps, `F15` Notifications, `F18–F21`) remain queued.
+- Remaining P1/P2 stretch items (`F14` Maps, `F15` Notifications, `F18–F20`) remain queued.

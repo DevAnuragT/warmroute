@@ -510,6 +510,13 @@ Resources:
             Path: /v1/dashboard
             Method: GET
 
+        Analytics:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/analytics
+            Method: GET
+
         ProposeReceipt:
           Type: HttpApi
           Properties:
