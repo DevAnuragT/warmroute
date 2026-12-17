@@ -55,8 +55,14 @@ P1/P2 remain pending until P0 release gates pass. Use ARTEMIS exploration before
 - Built the configured `android-arm64` release APK (`26M`), installed it on `emulator-5554`, and verified live Cognito sign-in across all three roles against the `ap-south-1` backend: `COORDINATOR` (`Operations overview`, `Blankets · Available 50`), `VOLUNTEER` (`Nearby missions`, `70 uncovered items · 2 operating shelters`, `10 Blankets` and `40 Blankets` offers), and `SHELTER_MANAGER` (`Shelter overview`, `AIIMS Night Shelter · Demo`, `Outstanding 40 · Incoming 0 · Uncovered 40`).
 - Measured live `ap-south-1` polling refresh latencies across 5 warm rounds per route: `COORDINATOR GET /dashboard` median `124ms` (`61–237ms`, cold `211ms`), `GET /events` median `103ms` (`69–126ms`), `VOLUNTEER GET /offers` median `67ms` (`61–103ms`), `GET /missions` median `97ms` (`51–107ms`), `SHELTER_MANAGER GET /shelters` median `71ms` (`60–111ms`).
 
+### Milestone 6 P1 polish (in progress)
+
+- Implemented `F17` Hindi localization (`app/lib/core/l10n.dart`, `app/lib/core/preferences.dart`) and UI blueprint Dark Mode (`#101C18` background, `#1B2B24` surface, `#F4F5EF` text in `app/lib/app/theme.dart`) with Language (`English` / `हिन्दी`) and Appearance (`Light` / `Dark`) toggles on Profile.
+- Fixed `Brand` / `AppShell` header overflow on narrow (`360px`) and desktop (`1280px`) layouts and scoped `PendingWrites._queue` per instance for Zone safety.
+- Verified with `dart format`, `flutter analyze`, 17 passing Flutter unit and widget tests (including `app/test/l10n_and_theme_test.dart`), `flutter build web --release`, and `flutter build apk --release` (`android-arm64`).
+
 ### Pending
 
-- Push updated `PROGRESS.md` to `origin/main`, optionally verify https://main.d2hz0rru7x63hc.amplifyapp.com interactively in Chrome (requires `chrome://inspect/#remote-debugging` if automated via DevTools), and record the release demo.
+- Verify https://main.d2hz0rru7x63hc.amplifyapp.com interactively in Chrome (requires `chrome://inspect/#remote-debugging` if automated via DevTools), redeploy Amplify web / Android if you want P1 `F17` live on the pilot URL, and record the release demo.
 - ARTEMIS Android UI automation requires a configured multimodal provider credential. It must be added to `/Users/anurag/artemis/.env` or the MCP server environment, then the MCP server must be restarted. The `medium_phone` emulator is available for local launch checks.
-- P1/P2 remain queued behind the P0 release gate (ready to start when requested).
+- Remaining P1/P2 items (`F14` Maps, `F15` Notifications, `F16` Reservation expiry, `F18–F21`) next.

@@ -29,7 +29,8 @@ non-hash URL strategy. Unconfigured builds show a setup screen.
 
 - Cognito sign in, password reset, session restore and sign out. The backend
   profile determines role and workspace access.
-- Responsive role navigation, forest/orange theme and profile.
+- Responsive role navigation, forest/orange light & dark themes, English/Hindi UI
+  toggles in **My profile**, and approved workspace profile.
 - Volunteer offers, claim, mission history, pickup, cancellation, revised
   plans, acknowledgement and receipt requests.
 - Shelter demand editing, incoming deliveries and physical receipt confirmation.
@@ -63,6 +64,7 @@ challenges are not implemented.
 
 ## Verification
 
-`flutter analyze`, `flutter test` (13 unit and widget tests covering durable retry
-recovery, identity/scope guards, role routing, and custody UI), `flutter build web`,
-and `flutter build apk --debug` passed locally with Flutter 3.41.9.
+`flutter analyze`, `flutter test` (17 unit and widget tests covering durable retry
+recovery, identity/scope guards, role routing, custody UI, Hindi localization, and
+dark mode), `flutter build web --release`, and `flutter build apk --release`
+(`android-arm64`) passed locally with Flutter 3.41.9.
