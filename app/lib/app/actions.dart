@@ -11,17 +11,30 @@ class FieldSpec {
   final String key, label;
   final String initial;
   final List<String>? choices;
-  final bool number, optional, multiline, includeEmpty;
+  final bool number, decimal, optional, multiline, includeEmpty;
   const FieldSpec(
     this.key,
     this.label, {
     this.initial = '',
     this.choices,
     this.number = false,
+    this.decimal = false,
     this.optional = false,
     this.multiline = false,
     this.includeEmpty = false,
   });
+}
+
+Json validateCoordinatePair(Json body) {
+  final hasLat = body.containsKey('lat');
+  final hasLng = body.containsKey('lng');
+  if (hasLat != hasLng) throw const FormatException();
+  final lat = body['lat'];
+  final lng = body['lng'];
+  if ((lat == null) != (lng == null)) throw const FormatException();
+  if (lat is num && (lat < -90 || lat > 90)) throw const FormatException();
+  if (lng is num && (lng < -180 || lng > 180)) throw const FormatException();
+  return body;
 }
 
 Future<Json?> runAction(
@@ -188,7 +201,11 @@ class _ActionDialogState extends State<_ActionDialog> {
       for (final f in widget.fields) {
         final value = controllers[f.key]!.text.trim();
         if (value.isEmpty && f.optional && !f.includeEmpty) continue;
-        body[f.key] = f.number ? int.parse(value) : value;
+        if (f.decimal) {
+          body[f.key] = value.isEmpty ? null : double.parse(value);
+        } else {
+          body[f.key] = f.number ? int.parse(value) : value;
+        }
       }
       try {
         payload = widget.transform?.call(body) ?? body;
@@ -286,8 +303,11 @@ class _ActionDialogState extends State<_ActionDialog> {
                           : TextFormField(
                               controller: controllers[f.key],
                               enabled: payload == null,
-                              keyboardType: f.number
-                                  ? TextInputType.number
+                              keyboardType: f.number || f.decimal
+                                  ? TextInputType.numberWithOptions(
+                                      decimal: f.decimal,
+                                      signed: f.decimal,
+                                    )
                                   : TextInputType.text,
                               maxLines: f.multiline ? 3 : 1,
                               decoration: InputDecoration(labelText: f.label),
@@ -295,6 +315,10 @@ class _ActionDialogState extends State<_ActionDialog> {
                                 final text = v?.trim() ?? '';
                                 if (text.isEmpty && f.optional) return null;
                                 if (text.isEmpty) return 'Required';
+                                if (f.decimal &&
+                                    double.tryParse(text) == null) {
+                                  return 'Enter a valid decimal coordinate';
+                                }
                                 if (f.number &&
                                     (int.tryParse(text) == null ||
                                         int.parse(text) < 0)) {

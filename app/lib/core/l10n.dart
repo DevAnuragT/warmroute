@@ -209,6 +209,18 @@ class AppStrings {
   String get directions => t('Directions', 'दिशा-निर्देश');
   String get routeLeg => t('route leg', 'मार्ग दूरी');
   String get referenceOrigin => t('Reference hub', 'संदर्भ केंद्र');
+  String get urgentPlanAlert => t(
+    'Delivery plan updated — tap to acknowledge',
+    'वितरण योजना अद्यतन — स्वीकृति के लिए टैप करें',
+  );
+  String get urgentReceiptAlert => t(
+    'Incoming handover awaiting confirmation',
+    'आवक सुपुर्दगी पुष्टि की प्रतीक्षा में',
+  );
+  String get urgentExceptionAlert => t(
+    'Mission requires coordinator attention',
+    'मिशन को समन्वयक के ध्यान की आवश्यकता है',
+  );
 }
 
 enum LocaleCode { en, hi }

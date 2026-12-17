@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../core/api.dart';
+import '../core/catalog.dart';
+import '../core/l10n.dart';
 import '../core/preferences.dart';
 import '../features/auth/session.dart';
+import '../features/missions/mission_detail.dart';
 import 'theme.dart';
 
 class NavItem {
@@ -131,6 +135,11 @@ class AppShell extends ConsumerWidget {
                     ),
                   ],
                 ),
+              ),
+              _ForegroundAlertBanner(
+                currentPath: path,
+                role: session.role,
+                s: s,
               ),
               Expanded(child: child),
             ],
@@ -266,6 +275,76 @@ class AppShell extends ConsumerWidget {
               : null,
         );
       },
+    );
+  }
+}
+
+class _ForegroundAlertBanner extends ConsumerWidget {
+  final String currentPath, role;
+  final AppStrings s;
+  const _ForegroundAlertBanner({
+    required this.currentPath,
+    required this.role,
+    required this.s,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final snap = ref.watch(catalogProvider('/missions')).valueOrNull;
+    if (snap == null) return const SizedBox.shrink();
+    Json? urgent;
+    String? message;
+    for (final m in snap.items) {
+      if (role == 'VOLUNTEER' &&
+          m['planChange'] != null &&
+          m['planVersion'] != m['acknowledgedVersion']) {
+        urgent = m;
+        message = s.urgentPlanAlert;
+        break;
+      }
+      if (role == 'SHELTER_MANAGER' &&
+          (m['pendingReceipts'] as List? ?? const []).isNotEmpty) {
+        urgent = m;
+        message = s.urgentReceiptAlert;
+        break;
+      }
+      if (role == 'COORDINATOR' &&
+          ((m['unassignedQty'] as num? ?? 0) > 0 || m['exception'] != null)) {
+        urgent = m;
+        message = s.urgentExceptionAlert;
+        break;
+      }
+    }
+    if (urgent == null || message == null) return const SizedBox.shrink();
+    final target = missionRoute(role, urgent['missionId'].toString());
+    if (currentPath == target) return const SizedBox.shrink();
+
+    return Material(
+      color: isDarkTheme(context)
+          ? const Color(0xFF422813)
+          : const Color(0xFFFFF3E0),
+      child: InkWell(
+        onTap: () => context.go(target),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Row(
+            children: [
+              const Icon(Icons.notifications_active_outlined, size: 18),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  '$message · ${urgent['missionId']}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Icon(Icons.chevron_right, size: 18),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

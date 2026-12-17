@@ -55,7 +55,20 @@ class SheltersPage extends ConsumerWidget {
                           number: true,
                           optional: true,
                         ),
+                        FieldSpec(
+                          'lat',
+                          'Latitude (optional)',
+                          decimal: true,
+                          optional: true,
+                        ),
+                        FieldSpec(
+                          'lng',
+                          'Longitude (optional)',
+                          decimal: true,
+                          optional: true,
+                        ),
                       ],
+                      transform: validateCoordinatePair,
                     ),
               icon: const Icon(Icons.add),
               label: const Text('Add shelter'),
@@ -137,6 +150,22 @@ class SheltersPage extends ConsumerWidget {
                                     optional: true,
                                   ),
                                   FieldSpec(
+                                    'lat',
+                                    'Latitude (optional)',
+                                    initial: s['lat']?.toString() ?? '',
+                                    decimal: true,
+                                    optional: true,
+                                    includeEmpty: true,
+                                  ),
+                                  FieldSpec(
+                                    'lng',
+                                    'Longitude (optional)',
+                                    initial: s['lng']?.toString() ?? '',
+                                    decimal: true,
+                                    optional: true,
+                                    includeEmpty: true,
+                                  ),
+                                  FieldSpec(
                                     'open',
                                     'Status',
                                     initial: s['open'] == true
@@ -145,10 +174,10 @@ class SheltersPage extends ConsumerWidget {
                                     choices: const ['Open', 'Closed'],
                                   ),
                                 ],
-                                transform: (b) => {
+                                transform: (b) => validateCoordinatePair({
                                   ...b,
                                   'open': b['open'] == 'Open',
-                                },
+                                }),
                               ),
                               child: const Text('Edit shelter'),
                             ),
