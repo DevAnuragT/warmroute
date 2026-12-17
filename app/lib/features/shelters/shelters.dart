@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/async_view.dart';
 import '../../app/actions.dart';
 import '../../app/theme.dart';
+import '../../core/catalog.dart';
 import '../../core/preferences.dart';
 import '../auth/session.dart';
 import '../missions/offers.dart';
@@ -13,6 +14,9 @@ class SheltersPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(preferencesProvider).strings;
+    final sheltersState = ref.watch(catalogProvider('/shelters'));
+    final offline =
+        sheltersState.hasError || (sheltersState.valueOrNull?.stale ?? false);
     final ids =
         (ref.watch(sessionProvider).profile?['assignedShelterIds'] as List? ??
                 const [])
@@ -33,24 +37,26 @@ class SheltersPage extends ConsumerWidget {
           Align(
             alignment: Alignment.centerLeft,
             child: FilledButton.icon(
-              onPressed: () => runAction(
-                context,
-                ref,
-                title: 'Create shelter',
-                path: '/shelters',
-                base: {'open': true},
-                fields: const [
-                  FieldSpec('name', 'Shelter name'),
-                  FieldSpec('address', 'Address'),
-                  FieldSpec('contact', 'Contact', optional: true),
-                  FieldSpec(
-                    'occupancy',
-                    'Occupancy',
-                    number: true,
-                    optional: true,
-                  ),
-                ],
-              ),
+              onPressed: offline
+                  ? null
+                  : () => runAction(
+                      context,
+                      ref,
+                      title: 'Create shelter',
+                      path: '/shelters',
+                      base: {'open': true},
+                      fields: const [
+                        FieldSpec('name', 'Shelter name'),
+                        FieldSpec('address', 'Address'),
+                        FieldSpec('contact', 'Contact', optional: true),
+                        FieldSpec(
+                          'occupancy',
+                          'Occupancy',
+                          number: true,
+                          optional: true,
+                        ),
+                      ],
+                    ),
               icon: const Icon(Icons.add),
               label: const Text('Add shelter'),
             ),

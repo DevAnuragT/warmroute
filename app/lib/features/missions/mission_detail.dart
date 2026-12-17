@@ -222,8 +222,10 @@ class MissionDetail extends ConsumerWidget {
     final str = ref.watch(preferencesProvider).strings;
     final path = missionPath(id);
     final state = ref.watch(resourceProvider(path));
-    final m = state.valueOrNull;
-    final valid = m != null && !state.hasError && !state.isLoading;
+    final snap = state.valueOrNull;
+    final m = snap?.data;
+    final offline = state.hasError || (snap?.stale ?? false);
+    final valid = m != null && !offline && !state.isLoading;
     final version = m?['version'];
     final plan = m?['planVersion'];
     final stops = (m?['stops'] as List? ?? const []).whereType<Json>().toList();
@@ -282,22 +284,24 @@ class MissionDetail extends ConsumerWidget {
           subtitle: str.missionDetailSub,
         ),
         const SizedBox(height: 16),
-        if (state.hasError)
+        if (offline)
           StatePanel(
             icon: Icons.cloud_off_outlined,
-            title: str.unableToRefresh,
-            text: state.error.toString(),
+            title: m != null ? str.offlineReadOnly : str.unableToRefresh,
+            text: m != null
+                ? str.t(
+                    'Showing cached mission state. Actions are disabled until refreshed.',
+                    'कैश की गई मिशन स्थिति दिख रही है। रीफ़्रेश होने तक क्रियाएँ बंद हैं।',
+                  )
+                : state.error.toString(),
             retry: () => ref.invalidate(resourceProvider(path)),
           ),
         if (m == null && !state.hasError)
           const Center(child: CircularProgressIndicator()),
         if (m != null) ...[
           Text(
-            state.hasError
-                ? str.t(
-                    'Showing last successful update',
-                    'अंतिम सफल अपडेट दिख रहा है',
-                  )
+            offline
+                ? str.offlineReadOnly
                 : state.isLoading
                 ? '${str.refreshing}…'
                 : str.t('Updated from server', 'सर्वर से अद्यतन'),

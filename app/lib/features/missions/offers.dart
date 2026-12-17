@@ -106,7 +106,10 @@ class VolunteerSummary extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(resourceProvider('/dashboard'));
-    final data = state.valueOrNull;
+    final snap = state.valueOrNull;
+    final data = snap?.data;
+    final offline = state.hasError || (snap?.stale ?? false);
+    final s = ref.watch(preferencesProvider).strings;
     final missions = (data?['activeMissions'] as List? ?? const [])
         .whereType<Json>()
         .toList();
@@ -118,13 +121,13 @@ class VolunteerSummary extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (state.hasError)
+        if (offline)
           StatePanel(
             icon: Icons.cloud_off_outlined,
-            title: 'Summary unavailable',
+            title: data != null ? s.offlineReadOnly : 'Summary unavailable',
             text: data == null
                 ? state.error.toString()
-                : 'Showing the last successful summary.',
+                : '${s.cachedSnapshotLabel} · ${data['updatedAt'] ?? ''}',
             retry: () => ref.invalidate(resourceProvider('/dashboard')),
           ),
         if (data == null && !state.hasError) const LinearProgressIndicator(),

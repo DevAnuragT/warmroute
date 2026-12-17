@@ -5,17 +5,24 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/api.dart';
 import '../../core/config.dart';
+import '../../core/pending_writes.dart';
+import '../../core/read_cache.dart';
 
 final apiProvider = Provider((ref) => ApiClient());
 final sessionProvider = ChangeNotifierProvider<SessionController>(
-  (ref) => SessionController(ref.read(apiProvider)),
+  (ref) => SessionController(
+    ref.read(apiProvider),
+    cacheStore: ref.read(readCacheStoreProvider),
+  ),
 );
 
 enum SessionPhase { loading, signedOut, approved, access, unconfigured }
 
 class SessionController extends ChangeNotifier {
   final ApiClient api;
-  SessionController(this.api);
+  final PendingStore _cacheStore;
+  SessionController(this.api, {PendingStore? cacheStore})
+    : _cacheStore = cacheStore ?? const SecurePendingStore();
   SessionPhase phase = SessionPhase.loading;
   Json? profile;
   String? message;
@@ -127,6 +134,7 @@ class SessionController extends ChangeNotifier {
   Future<void> signOut() async {
     busy = true;
     _changed();
+    await ReadCache.clearForProfile(profile, store: _cacheStore);
     try {
       await Amplify.Auth.signOut();
     } catch (_) {

@@ -69,7 +69,9 @@ class _LabRunPageState extends ConsumerState<LabRunPage> {
   Widget build(BuildContext context) {
     final path = '/lab/runs/${Uri.encodeComponent(widget.id)}';
     final state = ref.watch(resourceProvider(path));
-    final d = state.valueOrNull;
+    final snap = state.valueOrNull;
+    final d = snap?.data;
+    final offline = state.hasError || (snap?.stale ?? false);
     final stage = d?['stage'];
     Future<void> act(String action) async {
       final result = await runAction(
@@ -107,11 +109,13 @@ class _LabRunPageState extends ConsumerState<LabRunPage> {
           'Run · ${widget.id}',
           style: TextStyle(color: mutedColor(context)),
         ),
-        if (state.hasError)
+        if (offline)
           StatePanel(
             icon: Icons.cloud_off_outlined,
-            title: 'Unable to refresh',
-            text: state.error.toString(),
+            title: d != null ? 'Offline — read only' : 'Unable to refresh',
+            text: d != null
+                ? 'Showing cached lab state. Actions are disabled.'
+                : state.error.toString(),
             retry: () => ref.invalidate(resourceProvider(path)),
           ),
         if (d == null && !state.hasError)
@@ -167,14 +171,12 @@ class _LabRunPageState extends ConsumerState<LabRunPage> {
           ],
           if (next != null)
             FilledButton(
-              onPressed: state.hasError || state.isLoading
-                  ? null
-                  : () => act(next),
+              onPressed: offline || state.isLoading ? null : () => act(next),
               child: Text(label(next).replaceAll('_', ' ')),
             ),
           if (stage != 'READY')
             OutlinedButton(
-              onPressed: state.hasError || state.isLoading
+              onPressed: offline || state.isLoading
                   ? null
                   : () => act('RETRY_CLAIM'),
               child: const Text('Replay original claim'),

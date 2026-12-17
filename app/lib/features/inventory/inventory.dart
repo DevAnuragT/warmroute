@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/async_view.dart';
 import '../../app/actions.dart';
 import '../../app/theme.dart';
+import '../../core/catalog.dart';
 import '../../core/preferences.dart';
 import '../missions/offers.dart';
 
@@ -18,6 +19,9 @@ class _InventoryPageState extends ConsumerState<InventoryPage> {
   @override
   Widget build(BuildContext context) {
     final s = ref.watch(preferencesProvider).strings;
+    final pointsState = ref.watch(catalogProvider('/collection-points'));
+    final offline =
+        pointsState.hasError || (pointsState.valueOrNull?.stale ?? false);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -33,18 +37,20 @@ class _InventoryPageState extends ConsumerState<InventoryPage> {
         Align(
           alignment: Alignment.centerLeft,
           child: FilledButton.icon(
-            onPressed: () => runAction(
-              context,
-              ref,
-              title: 'Create collection point',
-              path: '/collection-points',
-              base: {'open': true},
-              fields: const [
-                FieldSpec('name', 'Point name'),
-                FieldSpec('address', 'Address'),
-                FieldSpec('hours', 'Opening hours', optional: true),
-              ],
-            ),
+            onPressed: offline
+                ? null
+                : () => runAction(
+                    context,
+                    ref,
+                    title: 'Create collection point',
+                    path: '/collection-points',
+                    base: {'open': true},
+                    fields: const [
+                      FieldSpec('name', 'Point name'),
+                      FieldSpec('address', 'Address'),
+                      FieldSpec('hours', 'Opening hours', optional: true),
+                    ],
+                  ),
             icon: const Icon(Icons.add),
             label: const Text('Add collection point'),
           ),

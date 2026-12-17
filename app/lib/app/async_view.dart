@@ -14,7 +14,9 @@ class CatalogView extends ConsumerWidget {
     final value = ref.watch(catalogProvider(path));
     final s = ref.watch(preferencesProvider).strings;
     void refresh() => ref.invalidate(catalogProvider(path));
-    final stamp = value.valueOrNull?.updated;
+    final snap = value.valueOrNull;
+    final offline = value.hasError || (snap?.stale ?? false);
+    final stamp = snap?.updated;
     final time = stamp == null
         ? null
         : TimeOfDay.fromDateTime(stamp).format(context);
@@ -26,7 +28,7 @@ class CatalogView extends ConsumerWidget {
             Icon(
               value.isRefreshing
                   ? Icons.sync
-                  : value.hasError
+                  : offline
                   ? Icons.cloud_off_outlined
                   : Icons.schedule,
               size: 17,
@@ -35,8 +37,8 @@ class CatalogView extends ConsumerWidget {
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                value.hasError
-                    ? '${s.unableToUpdate}${time == null ? '' : ' · ${s.t('Last updated', 'अंतिम अपडेट')} $time'}'
+                offline
+                    ? '${s.offlineReadOnly}${time == null ? '' : ' · ${s.cachedSnapshotLabel} $time'}'
                     : value.isLoading
                     ? s.refreshing
                     : time == null
@@ -52,32 +54,27 @@ class CatalogView extends ConsumerWidget {
             ),
           ],
         ),
-        if (value.hasError) ...[
+        if (offline) ...[
           StatePanel(
             icon: Icons.cloud_off_outlined,
-            title: s.unableToUpdate,
-            text: value.error is ApiFailure
+            title: snap != null ? s.offlineReadOnly : s.unableToUpdate,
+            text: snap != null
+                ? s.t(
+                    'Showing cached data. Actions are disabled until refreshed.',
+                    'कैश किया गया डेटा दिखाया जा रहा है। रीफ़्रेश होने तक क्रियाएँ बंद हैं।',
+                  )
+                : value.error is ApiFailure
                 ? (value.error as ApiFailure).message
                 : s.t('Please try again.', 'कृपया पुनः प्रयास करें।'),
             retry: refresh,
           ),
-          if (stamp != null)
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: Text(
-                s.t(
-                  'Showing the last successful update. Actions are unavailable until refreshed.',
-                  'अंतिम सफल अपडेट दिखाया जा रहा है। रीफ़्रेश होने तक क्रियाएँ उपलब्ध नहीं हैं।',
-                ),
-              ),
-            ),
         ],
-        if (value.hasValue)
+        if (snap != null)
           ExcludeFocus(
-            excluding: value.hasError,
+            excluding: offline,
             child: IgnorePointer(
-              ignoring: value.hasError,
-              child: builder(context, value.value!.items),
+              ignoring: offline,
+              child: builder(context, snap.items),
             ),
           )
         else if (!value.hasError)

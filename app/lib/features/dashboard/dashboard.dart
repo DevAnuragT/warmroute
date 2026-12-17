@@ -30,13 +30,14 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
       startDate = _utcDate(now.subtract(const Duration(days: 6)));
       endDate = _utcDate(now);
     }
+    final params = <String, String>{
+      if (item.isNotEmpty) 'itemType': item,
+      'startDate': ?startDate,
+      'endDate': ?endDate,
+    };
     return Uri(
       path: '/dashboard',
-      queryParameters: {
-        if (item.isNotEmpty) 'itemType': item,
-        'startDate': ?startDate,
-        'endDate': ?endDate,
-      },
+      queryParameters: params.isEmpty ? null : params,
     ).toString();
   }
 
@@ -51,7 +52,9 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
     final s = ref.watch(preferencesProvider).strings;
     final path = _dashboardPath();
     final state = ref.watch(resourceProvider(path));
-    final d = state.valueOrNull;
+    final snap = state.valueOrNull;
+    final d = snap?.data;
+    final offline = state.hasError || (snap?.stale ?? false);
     List<Json> rows(String key) =>
         (d?[key] as List? ?? const []).whereType<Json>().toList();
     final analytics = d?['analytics'] is Json
@@ -101,23 +104,21 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
             ),
           ],
         ),
-        if (state.hasError)
+        if (offline)
           StatePanel(
             icon: Icons.cloud_off_outlined,
-            title: s.unableToRefresh,
+            title: d != null ? s.offlineReadOnly : s.unableToRefresh,
             text: d == null
                 ? state.error.toString()
-                : s.t(
-                    'Showing last successful snapshot.',
-                    'अंतिम सफल स्नैपशॉट दिखाया जा रहा है।',
-                  ),
+                : '${s.cachedSnapshotLabel} · ${d['updatedAt']}',
+            retry: () => ref.invalidate(resourceProvider(path)),
           ),
         if (d == null && !state.hasError)
           const Center(child: CircularProgressIndicator()),
         if (d != null) ...[
           Text(
-            state.hasError
-                ? 'Stale · ${d['updatedAt']}'
+            offline
+                ? '${s.offlineReadOnly} · ${d['updatedAt']}'
                 : 'Snapshot · ${d['updatedAt']}',
             style: TextStyle(color: mutedColor(context)),
           ),
@@ -173,7 +174,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
           Align(
             alignment: Alignment.centerLeft,
             child: OutlinedButton(
-              onPressed: state.hasError
+              onPressed: offline
                   ? null
                   : () => context.go('/coordinator/missions?exceptions=true'),
               child: const Text('Review exceptions'),
@@ -215,7 +216,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
               child: ListTile(
                 title: Text('${x['missionId']} · ${label(x['status'])}'),
                 subtitle: Text('${x['remainingCargo']} remaining'),
-                onTap: state.hasError
+                onTap: offline
                     ? null
                     : () => context.go(
                         missionRoute('COORDINATOR', x['missionId'].toString()),
