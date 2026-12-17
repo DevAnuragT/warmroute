@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../app/async_view.dart';
 import '../../app/actions.dart';
 import '../../app/theme.dart';
+import '../../app/weather_card.dart';
 import '../../core/api.dart';
 import '../../core/catalog.dart';
 import '../../core/preferences.dart';
@@ -38,6 +39,7 @@ class _OffersPageState extends ConsumerState<OffersPage> {
           subtitle: s.nearbyMissionsSub,
         ),
         const SizedBox(height: 20),
+        const WeatherContextBanner(),
         const VolunteerSummary(),
         const SizedBox(height: 12),
         Wrap(

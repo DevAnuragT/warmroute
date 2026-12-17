@@ -72,6 +72,7 @@ one bundle and races pickup against pre-pickup cancellation.
 - **`F17` Hindi localization & Dark Mode**: Language (`English` / `हिन्दी`) and Appearance (`Light` / `Dark`) toggles on Profile with persisted preferences.
 - **`F18` Scoped offline read-only cache**: Read snapshots cached per `(pool, client, api, orgId, workspaceId, role, userId)` in secure storage, cleared on sign-out, displaying `Offline — read only` with write actions disabled when stale/offline.
 - **`F19` QR handover verification**: Single-use, 15-minute SHA-256 handover tokens generated on receipt proposal (`POST /v1/missions/{id}/receipts`), rotatable via `POST /v1/missions/{id}/receipts/{receiptId}/qr`, verified atomically on confirmation alongside authorized `MANUAL_FALLBACK`.
+- **`F20` Timestamped weather context**: Optional keyless South Delhi weather context banner (`WeatherContextBanner` using Open-Meteo in `app/lib/core/weather.dart`) with source attribution, UTC timestamp, English/Hindi labels, graceful offline hiding, and explicit notice that dispatch follows shelter demand rather than weather estimates.
 - **`F21` Impact analytics**: Role-scoped aggregations from committed events and shelter demand (`GET /v1/analytics` and `GET /v1/dashboard`) filtered by `itemType`, `startDate`, and `endDate` (`YYYY-MM-DD`), reporting delivered/returned/claimed totals and uncovered need with zero inferred beneficiaries.
 
 ## Deployed pilot & release evidence

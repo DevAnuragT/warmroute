@@ -221,6 +221,12 @@ class AppStrings {
     'Mission requires coordinator attention',
     'मिशन को समन्वयक के ध्यान की आवश्यकता है',
   );
+  String get southDelhiWeather =>
+      t('South Delhi weather', 'दक्षिण दिल्ली मौसम');
+  String get weatherAdvisoryNote => t(
+    'Context only — dispatch follows reported shelter demand',
+    'केवल संदर्भ — वितरण आश्रय मांग के अनुसार होता है',
+  );
 }
 
 enum LocaleCode { en, hi }

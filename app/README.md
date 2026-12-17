@@ -66,13 +66,13 @@ challenges are not implemented.
 | `lib/features/dashboard/` | Coordinator dashboard and activity |
 | `lib/features/lab/` | Isolated Operations Lab |
 | `lib/app/` | Routes, navigation, shared components and write dialogs |
-| `lib/core/` | API, configuration and foreground polling |
+| `lib/core/` | API, configuration, weather context, scoped cache and polling |
 
 ## Verification
 
-`flutter analyze`, `flutter test` (28 unit and widget tests covering durable retry
+`flutter analyze`, `flutter test` (30 unit and widget tests covering durable retry
 recovery, identity/scope guards, role routing, custody UI, Hindi localization,
 dark mode, Impact analytics, scoped offline read cache, QR handover
-verification, proximity map / external navigation, foreground alert banners, and
-coordinate pair forms), `flutter build web --release`, and `flutter build apk --release`
-(`android-arm64`) passed locally with Flutter 3.41.9.
+verification, proximity map / external navigation, foreground alert banners,
+coordinate pair forms, and optional weather context), `flutter build web --release`,
+and `flutter build apk --release` (`android-arm64`) passed locally with Flutter 3.41.9.

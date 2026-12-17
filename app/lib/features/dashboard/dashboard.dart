@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../app/async_view.dart';
 import '../../app/theme.dart';
+import '../../app/weather_card.dart';
 import '../../core/api.dart';
 import '../../core/catalog.dart';
 import '../../core/preferences.dart';
@@ -75,6 +76,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
           ),
         ),
         const SizedBox(height: 16),
+        const WeatherContextBanner(),
         Wrap(
           spacing: 12,
           crossAxisAlignment: WrapCrossAlignment.center,
@@ -394,6 +396,7 @@ class _ActivityPageState extends State<ActivityPage> {
           subtitle: 'Review recorded inventory and custody events.',
         ),
         const SizedBox(height: 16),
+        const WeatherContextBanner(),
         Wrap(
           spacing: 12,
           runSpacing: 8,
