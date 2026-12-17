@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"warmroute/backend/internal/domain"
@@ -300,5 +301,81 @@ func TestFinalReceiptAfterPartialReturn(t *testing.T) {
 		!b.Conserved() || b.Available != 6 || b.Delivered != 6 || s.rows[uk].(domain.Bundle).Status != domain.Completed ||
 		s.rows[commitmentRow("a")] != nil || len(s.events) != 4 {
 		t.Fatal(m, b)
+	}
+}
+
+func TestHandoverQRVerificationAndManualFallback(t *testing.T) {
+	s := transitStore()
+	proposeRes := s.request(t, domain.Volunteer, proposeRoute, "", `{"stopId":"first","proposedQty":6,"planVersion":2}`, 1, 201)
+	var first receiptResult
+	if err := json.Unmarshal([]byte(proposeRes.Response), &first); err != nil {
+		t.Fatal(err)
+	}
+	if first.HandoverCode == "" || first.HandoverPayload == "" || first.Receipt.HandoverCodeHash != "" {
+		t.Fatalf("expected handover token issued and hash scrubbed: %+v", first)
+	}
+	if !strings.Contains(proposeRes.Response, first.HandoverCode) || strings.Contains(proposeRes.Response, "handoverCodeHash") {
+		t.Fatalf("unexpected response payload leakage: %s", proposeRes.Response)
+	}
+
+	id := first.Receipt.ReceiptID
+
+	// ShelterManager cannot rotate the volunteer's QR code.
+	s.request(t, domain.ShelterManager, qrRoute, id, `{}`, 1, 403)
+	// Volunteer cannot confirm receipt even with the valid QR code.
+	s.request(t, domain.Volunteer, confirmRoute, id, fmt.Sprintf(`{"actualQty":6,"planVersion":2,"handoverCode":%q}`, first.HandoverCode), 2, 403)
+
+	// Wrong code, wrong mission QR payload, and expired code are rejected.
+	s.request(t, domain.ShelterManager, confirmRoute, id, `{"actualQty":6,"planVersion":2,"handoverCode":"WR-0000000000"}`, 1, 409)
+	s.request(t, domain.ShelterManager, confirmRoute, id, fmt.Sprintf(`{"actualQty":6,"planVersion":2,"handoverCode":"warmroute://handover?missionId=other&receiptId=%s&code=%s"}`, id, first.HandoverCode), 2, 409)
+
+	// Force-expire the stored receipt and verify expiry rejection, then rotate via qrRoute.
+	rk := repository.Key{Table: repository.Receipts, PK: receiptScope + "#m", SK: id}
+	stored := s.rows[rk].(domain.Receipt)
+	stored.HandoverCodeExpiresAt = "2020-01-01T00:00:00.000000000Z"
+	s.rows[rk] = stored
+	s.request(t, domain.ShelterManager, confirmRoute, id, fmt.Sprintf(`{"actualQty":6,"planVersion":2,"handoverCode":%q}`, first.HandoverCode), 3, 409)
+
+	// Rotate QR token and confirm using the full scanned URI payload.
+	qrRes := s.request(t, domain.Volunteer, qrRoute, id, `{}`, 2, 200)
+	var rotated receiptResult
+	if err := json.Unmarshal([]byte(qrRes.Response), &rotated); err != nil {
+		t.Fatal(err)
+	}
+	if rotated.HandoverCode == "" || rotated.HandoverCode == first.HandoverCode {
+		t.Fatalf("expected new rotated handover code, got %+v", rotated)
+	}
+	// Old code no longer works after rotation.
+	s.request(t, domain.ShelterManager, confirmRoute, id, fmt.Sprintf(`{"actualQty":6,"planVersion":2,"handoverCode":%q}`, first.HandoverCode), 4, 409)
+
+	// Confirm with new rotated QR URI (different requestKey -> succeeds and marks one-use consumed).
+	confirmRes := s.request(t, domain.ShelterManager, confirmRoute, id, fmt.Sprintf(`{"actualQty":6,"planVersion":2,"handoverCode":%q}`, rotated.HandoverPayload), 5, 200)
+	var confirmed receiptResult
+	if err := json.Unmarshal([]byte(confirmRes.Response), &confirmed); err != nil {
+		t.Fatal(err)
+	}
+	if confirmed.Receipt.VerificationMethod != "QR" || !confirmed.Receipt.HandoverCodeUsed {
+		t.Fatalf("expected QR verification recorded: %+v", confirmed.Receipt)
+	}
+	// Replay with a new requestKey after receipt confirmation is rejected.
+	s.request(t, domain.ShelterManager, confirmRoute, id, fmt.Sprintf(`{"actualQty":6,"planVersion":2,"handoverCode":%q}`, rotated.HandoverCode), 6, 409)
+
+	// Second stop confirms via manual fallback (no handoverCode), recording MANUAL.
+	prop2 := s.request(t, domain.Volunteer, proposeRoute, "", `{"stopId":"second","proposedQty":4,"planVersion":2}`, 3, 201)
+	var second receiptResult
+	if err := json.Unmarshal([]byte(prop2.Response), &second); err != nil {
+		t.Fatal(err)
+	}
+	// Reassign shelter b to manager so authorization passes cleanly.
+	u := s.rows[repository.Key{Table: repository.Users, PK: receiptScope, SK: domain.ShelterManager}].(domain.User)
+	u.AssignedShelterIDs = []string{"a", "b"}
+	s.rows[repository.Key{Table: repository.Users, PK: receiptScope, SK: domain.ShelterManager}] = u
+	manualRes := s.request(t, domain.ShelterManager, confirmRoute, second.Receipt.ReceiptID, `{"actualQty":4,"planVersion":2}`, 7, 200)
+	var manualConfirmed receiptResult
+	if err := json.Unmarshal([]byte(manualRes.Response), &manualConfirmed); err != nil {
+		t.Fatal(err)
+	}
+	if manualConfirmed.Receipt.VerificationMethod != "MANUAL" || manualConfirmed.Receipt.HandoverCodeUsed {
+		t.Fatalf("expected MANUAL fallback recorded: %+v", manualConfirmed.Receipt)
 	}
 }

@@ -8,6 +8,7 @@ import '../../core/api.dart';
 import '../../core/catalog.dart';
 import '../../core/preferences.dart';
 import '../auth/session.dart';
+import 'handover_qr.dart';
 import 'offers.dart';
 
 String missionPath(String id) => '/missions/${Uri.encodeComponent(id)}';
@@ -424,29 +425,34 @@ class MissionDetail extends ConsumerWidget {
                       OutlinedButton(
                         onPressed: !valid
                             ? null
-                            : () => action(
-                                'Request receipt',
-                                'receipts',
-                                base: {
-                                  'stopId': s['stopId'],
-                                  'planVersion': plan,
-                                },
-                                fields: [
-                                  FieldSpec(
-                                    'proposedQty',
-                                    'Quantity handed over',
-                                    number: true,
-                                    initial: '${s['remainingQty']}',
-                                  ),
-                                ],
-                                transform: (b) {
-                                  if (b['proposedQty'] <= 0 ||
-                                      b['proposedQty'] > s['remainingQty']) {
-                                    throw const FormatException();
-                                  }
-                                  return b;
-                                },
-                              ),
+                            : () async {
+                                final res = await action(
+                                  'Request receipt',
+                                  'receipts',
+                                  base: {
+                                    'stopId': s['stopId'],
+                                    'planVersion': plan,
+                                  },
+                                  fields: [
+                                    FieldSpec(
+                                      'proposedQty',
+                                      'Quantity handed over',
+                                      number: true,
+                                      initial: '${s['remainingQty']}',
+                                    ),
+                                  ],
+                                  transform: (b) {
+                                    if (b['proposedQty'] <= 0 ||
+                                        b['proposedQty'] > s['remainingQty']) {
+                                      throw const FormatException();
+                                    }
+                                    return b;
+                                  },
+                                );
+                                if (res != null && context.mounted) {
+                                  await showHandoverQrDialog(context, res, str);
+                                }
+                              },
                         child: Text(str.requestReceipt),
                       ),
                   ],
@@ -469,7 +475,9 @@ class MissionDetail extends ConsumerWidget {
                                 '${label(r['status'])} · ${location(r['shelterId'])}',
                               ),
                               subtitle: Text(
-                                'Proposed ${r['proposedQty']} · Actual ${r['actualQty'] ?? 'Pending'} · ${r['receiptId']}',
+                                'Proposed ${r['proposedQty']} · Actual ${r['actualQty'] ?? 'Pending'}'
+                                '${r['verificationMethod'] == null ? '' : ' · ${r['verificationMethod']}'}'
+                                ' · ${r['receiptId']}',
                               ),
                             ),
                         ],
@@ -508,6 +516,30 @@ class MissionDetail extends ConsumerWidget {
                           warning: true,
                           icon: Icons.warning_amber,
                         ),
+                      if ((role == 'VOLUNTEER' || role == 'COORDINATOR') &&
+                          p['planVersion'] == plan)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8, bottom: 4),
+                          child: OutlinedButton.icon(
+                            onPressed: !valid
+                                ? null
+                                : () async {
+                                    final res = await action(
+                                      str.handoverQrTitle,
+                                      'receipts/${Uri.encodeComponent(p['receiptId'].toString())}/qr',
+                                    );
+                                    if (res != null && context.mounted) {
+                                      await showHandoverQrDialog(
+                                        context,
+                                        res,
+                                        str,
+                                      );
+                                    }
+                                  },
+                            icon: const Icon(Icons.qr_code_2),
+                            label: Text(str.showHandoverQr),
+                          ),
+                        ),
                       if ((role == 'COORDINATOR' ||
                               (role == 'SHELTER_MANAGER' &&
                                   assigned.contains(p['shelterId']))) &&
@@ -519,11 +551,16 @@ class MissionDetail extends ConsumerWidget {
                                   'Confirm physical receipt',
                                   'receipts/${Uri.encodeComponent(p['receiptId'].toString())}/confirm',
                                   base: {'planVersion': p['planVersion']},
-                                  fields: const [
-                                    FieldSpec(
+                                  fields: [
+                                    const FieldSpec(
                                       'actualQty',
                                       'Actual quantity received',
                                       number: true,
+                                    ),
+                                    FieldSpec(
+                                      'handoverCode',
+                                      str.handoverCodeOptional,
+                                      optional: true,
                                     ),
                                   ],
                                   transform: (b) {

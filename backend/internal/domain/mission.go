@@ -11,6 +11,11 @@ func (m *Mission) RecordPlanChange(before Mission, reason string) {
 	}
 }
 
+func (r Receipt) Public() Receipt {
+	r.HandoverCodeHash = ""
+	return r
+}
+
 func (m Mission) Public() Mission {
 	m.ByVolunteerPK, m.ByVolunteerSK, m.ByStatusPK, m.ByStatusSK = "", "", "", ""
 	return m

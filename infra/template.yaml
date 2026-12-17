@@ -524,6 +524,13 @@ Resources:
             Path: /v1/missions/{id}/receipts
             Method: POST
 
+        QrReceipt:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/missions/{id}/receipts/{receiptId}/qr
+            Method: POST
+
         ConfirmReceipt:
           Type: HttpApi
           Properties:

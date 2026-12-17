@@ -135,7 +135,8 @@ func (a API) Handle(ctx context.Context, req events.APIGatewayV2HTTPRequest) (ou
 			return invalidBody(id), nil
 		}
 		result, err = a.Repair.Run(ctx, actor, req.PathParameters["id"], requestKey(req.Headers), id, input)
-	case "POST /v1/missions/{id}/receipts", "POST /v1/missions/{id}/receipts/{receiptId}/confirm",
+	case "POST /v1/missions/{id}/receipts", "POST /v1/missions/{id}/receipts/{receiptId}/qr",
+		"POST /v1/missions/{id}/receipts/{receiptId}/confirm",
 		"POST /v1/missions/{id}/return", "POST /v1/missions/{id}/resolve-receipt", "POST /v1/missions/{id}/exceptions":
 		body := requestBody(req)
 		if body == nil {

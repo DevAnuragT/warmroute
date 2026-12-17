@@ -42,7 +42,7 @@ func (r Reads) Mission(ctx context.Context, actor domain.Actor, missionID string
 		if err := r.Store.Get(ctx, receiptPartition(actor.Scope, missionID, pending.ReceiptID), &receipt); err != nil {
 			return MissionView{}, err
 		}
-		view.Receipts = append(view.Receipts, receipt)
+		view.Receipts = append(view.Receipts, receipt.Public())
 	}
 	sort.Slice(view.Receipts, func(i, j int) bool {
 		a, b := view.Receipts[i], view.Receipts[j]
@@ -109,9 +109,13 @@ func (r Reads) Receipts(ctx context.Context, actor domain.Actor, missionID strin
 	if err != nil {
 		return Page[domain.Receipt]{}, err
 	}
-	return filtered(ctx, r.Query, receiptPartition(actor.Scope, missionID, ""), page, func(receipt domain.Receipt) bool {
+	pageOut, err := filtered(ctx, r.Query, receiptPartition(actor.Scope, missionID, ""), page, func(receipt domain.Receipt) bool {
 		return actor.User.Role != domain.ShelterManager || slices.Contains(actor.User.AssignedShelterIDs, receipt.ShelterID)
 	})
+	for i := range pageOut.Items {
+		pageOut.Items[i] = pageOut.Items[i].Public()
+	}
+	return pageOut, err
 }
 
 func (r Reads) missions(ctx context.Context, actor domain.Actor, page pageRequest, query map[string]string) (Page[domain.Mission], error) {

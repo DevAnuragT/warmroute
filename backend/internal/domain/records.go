@@ -175,14 +175,18 @@ type Commitment struct {
 
 type Receipt struct {
 	Versioned
-	ReceiptID   string `json:"receiptId"`
-	StopID      string `json:"stopId"`
-	ShelterID   string `json:"shelterId"`
-	ProposedQty int64  `json:"proposedQty"`
-	ActualQty   *int64 `json:"actualQty,omitempty"`
-	PlanVersion int64  `json:"planVersion"`
-	Status      string `json:"status"`
-	Actor       string `json:"actor"`
+	ReceiptID             string `json:"receiptId"`
+	StopID                string `json:"stopId"`
+	ShelterID             string `json:"shelterId"`
+	ProposedQty           int64  `json:"proposedQty"`
+	ActualQty             *int64 `json:"actualQty,omitempty"`
+	PlanVersion           int64  `json:"planVersion"`
+	Status                string `json:"status"`
+	Actor                 string `json:"actor"`
+	HandoverCodeHash      string `json:"handoverCodeHash,omitempty"`
+	HandoverCodeExpiresAt string `json:"handoverCodeExpiresAt,omitempty"`
+	HandoverCodeUsed      bool   `json:"handoverCodeUsed,omitempty"`
+	VerificationMethod    string `json:"verificationMethod,omitempty"`
 }
 
 type InventoryEvent struct {

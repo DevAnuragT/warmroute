@@ -183,6 +183,21 @@ class AppStrings {
       t('Offline — read only', 'ऑफ़लाइन — केवल पढ़ने योग्य');
   String get cachedSnapshotLabel =>
       t('Cached snapshot', 'कैश किया गया स्नैपशॉट');
+  String get showHandoverQr =>
+      t('Show / refresh handover QR', 'सुपुर्दगी QR दिखाएँ / रीफ़्रेश करें');
+  String get handoverCodeOptional => t(
+    'Handover QR / code (leave blank for manual fallback)',
+    'सुपुर्दगी QR / कोड (मैनुअल पुष्टि के लिए खाली छोड़ें)',
+  );
+  String get handoverQrTitle =>
+      t('Handover verification QR', 'सुपुर्दगी सत्यापन QR');
+  String get handoverQrHint => t(
+    'Single-use, 15-minute token. Shelter staff can scan or enter this code, or use manual fallback.',
+    'एक-बार उपयोग होने वाला 15-मिनट टोकन। आश्रय कर्मचारी इसे स्कैन/दर्ज करें या मैनुअल पुष्टि चुनें।',
+  );
+  String get copyCode => t('Copy code', 'कोड कॉपी करें');
+  String get qrCopied =>
+      t('Handover code copied.', 'सुपुर्दगी कोड कॉपी किया गया।');
 }
 
 enum LocaleCode { en, hi }

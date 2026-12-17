@@ -3,10 +3,16 @@ package custody
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"net/url"
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"warmroute/backend/internal/domain"
@@ -15,11 +21,13 @@ import (
 )
 
 const (
-	proposeRoute   = "POST /v1/missions/{id}/receipts"
-	confirmRoute   = "POST /v1/missions/{id}/receipts/{receiptId}/confirm"
-	exceptionRoute = "POST /v1/missions/{id}/exceptions"
-	resolveRoute   = "POST /v1/missions/{id}/resolve-receipt"
-	returnRoute    = "POST /v1/missions/{id}/return"
+	DefaultHandoverCodeTTL = 15 * time.Minute
+	proposeRoute           = "POST /v1/missions/{id}/receipts"
+	qrRoute                = "POST /v1/missions/{id}/receipts/{receiptId}/qr"
+	confirmRoute           = "POST /v1/missions/{id}/receipts/{receiptId}/confirm"
+	exceptionRoute         = "POST /v1/missions/{id}/exceptions"
+	resolveRoute           = "POST /v1/missions/{id}/resolve-receipt"
+	returnRoute            = "POST /v1/missions/{id}/return"
 )
 
 type proposal struct {
@@ -28,9 +36,12 @@ type proposal struct {
 	PlanVersion int64  `json:"planVersion"`
 }
 
+type qrTokenRequest struct{}
+
 type confirmation struct {
-	ActualQty   int64 `json:"actualQty"`
-	PlanVersion int64 `json:"planVersion"`
+	ActualQty    int64  `json:"actualQty"`
+	PlanVersion  int64  `json:"planVersion"`
+	HandoverCode string `json:"handoverCode,omitempty"`
 }
 
 type exception struct {
@@ -67,7 +78,7 @@ type receiptRequest struct {
 
 func parseReceipt(role, route string, request *receiptRequest, body []byte) (string, error) {
 	if !domain.ValidID(request.MissionID) || len(body) > 64*1024 || !utf8.Valid(body) ||
-		(route != confirmRoute && request.ReceiptID != "") {
+		(route != confirmRoute && route != qrRoute && request.ReceiptID != "") {
 		return "", mutation.Invalid()
 	}
 	switch route {
@@ -81,12 +92,21 @@ func parseReceipt(role, route string, request *receiptRequest, body []byte) (str
 		}
 		request.Input = r
 		return "RECEIPT_PROPOSED", nil
+	case qrRoute:
+		if role != domain.Volunteer && role != domain.Coordinator {
+			return "", mutation.Forbidden()
+		}
+		if !domain.ValidID(request.ReceiptID) {
+			return "", mutation.Invalid()
+		}
+		request.Input = qrTokenRequest{}
+		return "HANDOVER_QR_ISSUED", nil
 	case confirmRoute:
 		if role != domain.ShelterManager && role != domain.Coordinator {
 			return "", mutation.Forbidden()
 		}
 		var r confirmation
-		if !domain.ValidID(request.ReceiptID) || !decodeCustodyPayload(body, &r) || r.ActualQty <= 0 || r.PlanVersion < 1 {
+		if !domain.ValidID(request.ReceiptID) || !decodeCustodyPayload(body, &r) || r.ActualQty <= 0 || r.PlanVersion < 1 || len(r.HandoverCode) > 512 {
 			return "", mutation.Invalid()
 		}
 		request.Input = r
@@ -173,13 +193,15 @@ func (s Service) HandleReceipt(ctx context.Context, actor domain.Actor, route, m
 }
 
 type receiptTx struct {
-	store          repository.Store
-	actor          domain.Actor
-	now            string
-	before, after  domain.Mission
-	receipt        domain.Receipt
-	writes         []repository.Write
-	previous, next custodySnapshot
+	store           repository.Store
+	actor           domain.Actor
+	now             string
+	before, after   domain.Mission
+	receipt         domain.Receipt
+	writes          []repository.Write
+	previous, next  custodySnapshot
+	handoverCode    string
+	handoverPayload string
 }
 
 func (s Service) loadReceipt(ctx context.Context, actor domain.Actor, req receiptRequest) (*receiptTx, error) {
@@ -217,7 +239,8 @@ func (s Service) loadReceipt(ctx context.Context, actor domain.Actor, req receip
 			u.Role == domain.ShelterManager && !slices.Contains(u.AssignedShelterIDs, r.ShelterID) {
 			return nil, repository.ErrNotFound
 		}
-		tx.previous.Receipt = &tx.receipt
+		pub := tx.receipt.Public()
+		tx.previous.Receipt = &pub
 	}
 	tx.after.Stops = slices.Clone(m.Stops)
 	tx.after.PendingReceipts = slices.Clone(m.PendingReceipts)
@@ -229,8 +252,10 @@ func (tx *receiptTx) receiptKey(id string) repository.Key {
 }
 
 type receiptResult struct {
-	Mission domain.Mission `json:"mission"`
-	Receipt domain.Receipt `json:"receipt"`
+	Mission         domain.Mission `json:"mission"`
+	Receipt         domain.Receipt `json:"receipt"`
+	HandoverCode    string         `json:"handoverCode,omitempty"`
+	HandoverPayload string         `json:"handoverPayload,omitempty"`
 }
 
 type custodySnapshot struct {
@@ -274,10 +299,47 @@ func (tx *receiptTx) prepare(ctx context.Context, input any) (mutation.Change, e
 	case proposal:
 		status = 201
 		err = tx.propose(ctx, r)
+	case qrTokenRequest:
+		if tx.receipt.Status != domain.Pending || tx.receipt.PlanVersion != m.PlanVersion {
+			return mutation.Change{}, conflict("RECEIPT_CLOSED", "This receipt is no longer pending.")
+		}
+		code, hash, expiresAt, payload, mintErr := mintHandoverToken(m.MissionID, tx.receipt.ReceiptID, m.PlanVersion, tx.now)
+		if mintErr != nil {
+			return mutation.Change{}, mintErr
+		}
+		nextReceipt := tx.receipt
+		nextReceipt.HandoverCodeHash = hash
+		nextReceipt.HandoverCodeExpiresAt = expiresAt
+		nextReceipt.HandoverCodeUsed = false
+		nextReceipt.Version++
+		nextReceipt.UpdatedAt = tx.now
+		tx.handoverCode, tx.handoverPayload = code, payload
+		pub := nextReceipt.Public()
+		tx.next.Receipt = &pub
+		tx.next.Mission = m.Public()
+		audit.ShelterID, audit.After = nextReceipt.ShelterID, tx.next
+		tx.writes = append(tx.writes,
+			check(missionKey(tx.actor.Scope, m.MissionID), m.Version),
+			replace(tx.receiptKey(nextReceipt.ReceiptID), tx.receipt.Version, nextReceipt),
+		)
+		return mutation.Change{
+			Status: 200,
+			Response: receiptResult{
+				Mission: m.For(tx.actor), Receipt: pub,
+				HandoverCode: code, HandoverPayload: payload,
+			},
+			Audit:  audit,
+			Writes: tx.writes,
+		}, nil
 	case confirmation:
 		if r.PlanVersion != m.PlanVersion || tx.receipt.PlanVersion != m.PlanVersion || m.AcknowledgedVersion != m.PlanVersion {
 			return mutation.Change{}, stalePlan(m.PlanVersion)
 		}
+		reason, verifyErr := tx.verifyHandoverCode(r.HandoverCode)
+		if verifyErr != nil {
+			return mutation.Change{}, verifyErr
+		}
+		audit.Reason = reason
 		audit.Quantity = r.ActualQty
 		err = tx.receive(ctx, r.ActualQty, false)
 	case resolution:
@@ -327,8 +389,14 @@ func (tx *receiptTx) prepare(ctx context.Context, input any) (mutation.Change, e
 			Bundle  domain.Bundle  `json:"bundle"`
 		}{after.Public(), *tx.next.Bundle}
 	} else {
-		audit.ShelterID = tx.next.Receipt.ShelterID
-		change.Response = receiptResult{after.For(tx.actor), *tx.next.Receipt}
+		pubReceipt := tx.next.Receipt.Public()
+		tx.next.Receipt = &pubReceipt
+		audit.After = tx.next
+		audit.ShelterID = pubReceipt.ShelterID
+		change.Response = receiptResult{
+			Mission: after.For(tx.actor), Receipt: pubReceipt,
+			HandoverCode: tx.handoverCode, HandoverPayload: tx.handoverPayload,
+		}
 	}
 	change.Audit = audit
 	return change, nil
@@ -364,12 +432,83 @@ func (tx *receiptTx) propose(ctx context.Context, r proposal) error {
 		ReceiptID: rand.Text(), StopID: r.StopID, ShelterID: stop.ShelterID, ProposedQty: r.ProposedQty,
 		PlanVersion: r.PlanVersion, Status: domain.Pending, Actor: tx.actor.User.UserID,
 	}
+	code, hash, expiresAt, payload, err := mintHandoverToken(tx.before.MissionID, receipt.ReceiptID, r.PlanVersion, tx.now)
+	if err != nil {
+		return err
+	}
+	receipt.HandoverCodeHash = hash
+	receipt.HandoverCodeExpiresAt = expiresAt
+	tx.handoverCode, tx.handoverPayload = code, payload
 	tx.after.PendingReceipts = append(tx.after.PendingReceipts, domain.PendingReceipt{
 		ReceiptID: receipt.ReceiptID, StopID: r.StopID, ShelterID: stop.ShelterID, PlanVersion: r.PlanVersion,
 	})
-	tx.next.Receipt = &receipt
+	pub := receipt.Public()
+	tx.next.Receipt = &pub
 	tx.writes = append(tx.writes, repository.Write{Key: tx.receiptKey(receipt.ReceiptID), Action: repository.Create, Value: receipt})
 	return nil
+}
+
+func mintHandoverToken(missionID, receiptID string, planVersion int64, now string) (code, hash, expiresAt, payload string, err error) {
+	var raw [5]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", "", "", "", err
+	}
+	code = "WR-" + strings.ToUpper(hex.EncodeToString(raw[:]))
+	sum := sha256.Sum256([]byte(code))
+	hash = hex.EncodeToString(sum[:])
+	parsed, err := time.Parse(domain.SortTimeLayout, now)
+	if err != nil {
+		parsed = time.Now().UTC()
+	}
+	expiresAt = domain.SortTime(parsed.UTC().Add(DefaultHandoverCodeTTL))
+	payload = fmt.Sprintf(
+		"warmroute://handover?missionId=%s&receiptId=%s&planVersion=%d&code=%s",
+		url.QueryEscape(missionID),
+		url.QueryEscape(receiptID),
+		planVersion,
+		url.QueryEscape(code),
+	)
+	return code, hash, expiresAt, payload, nil
+}
+
+func (tx *receiptTx) verifyHandoverCode(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		tx.receipt.VerificationMethod = "MANUAL"
+		return "MANUAL_FALLBACK", nil
+	}
+	code := strings.ToUpper(trimmed)
+	if strings.HasPrefix(strings.ToLower(trimmed), "warmroute://") {
+		parsed, err := url.Parse(trimmed)
+		if err != nil {
+			return "", conflict("HANDOVER_CODE_INVALID", "The scanned handover QR payload is invalid.")
+		}
+		q := parsed.Query()
+		if qMission := q.Get("missionId"); qMission != "" && qMission != tx.before.MissionID {
+			return "", conflict("HANDOVER_CODE_INVALID", "This handover QR belongs to a different mission.")
+		}
+		if qReceipt := q.Get("receiptId"); qReceipt != "" && qReceipt != tx.receipt.ReceiptID {
+			return "", conflict("HANDOVER_CODE_INVALID", "This handover QR belongs to a different receipt.")
+		}
+		code = strings.ToUpper(strings.TrimSpace(q.Get("code")))
+		if code == "" {
+			return "", conflict("HANDOVER_CODE_INVALID", "The scanned handover QR payload is missing its code.")
+		}
+	}
+	if tx.receipt.HandoverCodeHash == "" || tx.receipt.HandoverCodeUsed {
+		return "", conflict("HANDOVER_CODE_USED", "This handover code has already been used or is unavailable.")
+	}
+	if tx.receipt.HandoverCodeExpiresAt != "" && tx.now > tx.receipt.HandoverCodeExpiresAt {
+		return "", conflict("HANDOVER_CODE_EXPIRED", "This handover QR code has expired. Refresh it or use manual confirmation.")
+	}
+	sum := sha256.Sum256([]byte(code))
+	candidate := hex.EncodeToString(sum[:])
+	if subtle.ConstantTimeCompare([]byte(candidate), []byte(tx.receipt.HandoverCodeHash)) != 1 {
+		return "", conflict("HANDOVER_CODE_INVALID", "The handover code does not match this receipt.")
+	}
+	tx.receipt.HandoverCodeUsed = true
+	tx.receipt.VerificationMethod = "QR"
+	return "QR_VERIFIED", nil
 }
 
 func outstandingReceipt() error {
