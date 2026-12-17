@@ -50,10 +50,10 @@ P1/P2 remain pending until P0 release gates pass. Use ARTEMIS exploration before
 
 - AWS SAM validated, built, and deployed the `warmroute-pilot` stack in `ap-south-1` (`PilotScope=south-delhi#demo`), provisioning the Cognito user pool, HTTP API, both ARM64 Lambdas, and all 11 DynamoDB tables. Updated `infra/template.yaml` so `ApiConcurrency` and `ReconcileConcurrency` accept `0` (unreserved) for accounts with a 10-execution Lambda concurrency limit. Verified unauthenticated `GET /v1/me` returns HTTP `401`.
 - Created the 4 Cognito pilot accounts (`coordinator@warmroute.example`, `volunteer-a@warmroute.example`, `volunteer-b@warmroute.example`, `shelter-manager@warmroute.example`), seeded `south-delhi#demo` in `ap-south-1` with `go run ./cmd/seed`, verified live `GET /v1/me` returns HTTP `200` for `Demo Coordinator`, and passed `TestAWSReservationRace` against live DynamoDB (`south-delhi#audit_1797509285`: 1 committed claim and 99 bundle conflicts from 100 concurrent attempts, plus replay, contention, cancellation, and access checks).
-- Documented the release smoke checks, Amplify build (`infra/build-amplify-web.sh`), and demo sequence.
+- Provisioned Amplify Hosting app `d2hz0rru7x63hc` in `ap-south-1` with SPA 200 rewrite, deployed the release Flutter web build to `https://main.d2hz0rru7x63hc.amplifyapp.com`, updated `WebOrigin` on `warmroute-pilot` to match, and verified HTTP `200` on `/` and `/coordinator/overview` plus `204` CORS preflight on `/v1/me`.
 
 ### Pending
 
-- Push updated `PROGRESS.md` to `origin/main`, deploy the Flutter web app on Amplify Hosting, update `WebOrigin` on `warmroute-pilot` to the Amplify origin, confirm all real Cognito role flows + Operations Lab stream delivery in browser/Android, and record the release demo.
+- Push updated `PROGRESS.md` to `origin/main`, confirm all real Cognito role flows + Operations Lab stream delivery in the deployed web/Android app, measure foreground refresh latency, and record the release demo.
 - ARTEMIS Android UI automation requires a configured multimodal provider credential. It must be added to `/Users/anurag/artemis/.env` or the MCP server environment, then the MCP server must be restarted. The `medium_phone` emulator is available for local launch checks.
 - P1/P2 remain queued behind the P0 release gate.
