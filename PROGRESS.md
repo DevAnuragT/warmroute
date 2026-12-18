@@ -1,5 +1,11 @@
 # WarmRoute progress
 
+## Pilot deployment · 18 December 2026
+
+- Published release `db36463` to the existing AWS stack and Amplify main job 16. Confirmed the live web checksum and [signup screen](docs/demo/delhi-after-dark/signup.png).
+- Passed 45 Flutter tests, Flutter analysis, Go vet, Go race tests including DynamoDB Local, SAM lint and build. Two email-suppressed test accounts verified repeat enrollment, immediate volunteer access and coordinator-only review of promotion requests. Both accounts and temporary rows were removed.
+- Kept Cognito default email delivery. Live OTP delivery and spam placement were not tested.
+
 ## Direct volunteer access and shelter manager promotion · 18 December 2026
 
 - Switched verified email OTP registration (`POST /v1/access-requests`) to immediate active `VOLUNTEER` access without coordinator queuing, and restricted the coordinator **Approvals** queue (`GET /v1/access-requests`, `POST /v1/access-requests/shelter-manager`, `POST /v1/access-requests/{sub}/decision`) to `SHELTER_MANAGER` promotion requests with required `shelterId` assignment. Updated the app `dialogTheme` (`theme.dart`) and the coordinator **Assign a shelter** dialog (`approvals.dart`) to use the emerald bordered card system, shelter artwork, applicant context, and open/closed status chips.
