@@ -6,6 +6,7 @@ Signed-in Chrome captures show the Flutter application widgets with isolated Riv
 
 | Review | Captures |
 | --- | --- |
+| Direct volunteer & promotion flow | [Sign up](signup.png) · [Verify email](signup-verify.png) · [Volunteer home](volunteer-direct-home.png) · [Profile promotion](volunteer-profile-promotion.png) · [Approvals queue](coordinator-approvals.png) · [Assign shelter](coordinator-assign-shelter.png) · [Promoted shelter overview](shelter-promoted-home.png) |
 | Volunteer home | [Dark](home.png) · [Light](home-light.png) · [Hindi, 320 px](home-hi.png) |
 | Schematic network | [Map](map.png) · [Selected shelter](inspect.png) · [Hindi, light](map-hi-light.png) |
 | Delivery change | [40 split into 10 and 30](cargo.png) · [Hindi, light](cargo-hi-light.png) |
