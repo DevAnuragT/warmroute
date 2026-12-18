@@ -202,7 +202,11 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(postedBodies['confirm']?['actualQty'], 40);
+      expect(postedBodies['confirm']?.containsKey('handoverCode'), isTrue);
       expect(postedBodies['confirm']?['handoverCode'], 'WR-ABCD123456');
+      expect(find.text('Thank you for delivering warmth!'), findsOneWidget);
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
 
       // Also verify manual fallback omits handoverCode cleanly when left blank.
       postedBodies.clear();

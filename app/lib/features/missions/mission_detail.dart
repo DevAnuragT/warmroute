@@ -10,6 +10,7 @@ import '../../core/catalog.dart';
 import '../../core/preferences.dart';
 import '../auth/session.dart';
 import '../map/external_maps.dart';
+import 'delivery_thank_you.dart';
 import 'handover_qr.dart';
 import 'offers.dart';
 
@@ -393,6 +394,8 @@ class MissionDetail extends ConsumerWidget {
 
             const SizedBox(height: 12),
           ],
+          if (m['status'] == 'COMPLETED')
+            DeliveryThankYouBanner(mission: m, strings: str),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(20),
@@ -412,6 +415,8 @@ class MissionDetail extends ConsumerWidget {
                         str.enumLabel(m['status']),
                         icon: m['status'] == 'IN_TRANSIT'
                             ? Icons.local_shipping_outlined
+                            : m['status'] == 'COMPLETED'
+                            ? Icons.check_circle_outline
                             : m['status'] == 'RESERVED'
                             ? Icons.schedule
                             : Icons.info_outline,
@@ -704,65 +709,96 @@ class MissionDetail extends ConsumerWidget {
                         FilledButton(
                           onPressed: !valid
                               ? null
-                              : () => action(
-                                  'Confirm physical receipt',
-                                  'receipts/${Uri.encodeComponent(p['receiptId'].toString())}/confirm',
-                                  base: {'planVersion': p['planVersion']},
-                                  fields: [
-                                    const FieldSpec(
-                                      'actualQty',
-                                      'Actual quantity received',
-                                      number: true,
-                                    ),
-                                    FieldSpec(
-                                      'handoverCode',
-                                      str.handoverCodeOptional,
-                                      optional: true,
-                                    ),
-                                  ],
-                                  transform: (b) {
-                                    final matches = receipts.where(
-                                      (r) => r['receiptId'] == p['receiptId'],
+                              : () async {
+                                  final res = await action(
+                                    'Confirm physical receipt',
+                                    'receipts/${Uri.encodeComponent(p['receiptId'].toString())}/confirm',
+                                    base: {'planVersion': p['planVersion']},
+                                    fields: [
+                                      const FieldSpec(
+                                        'actualQty',
+                                        'Actual quantity received',
+                                        number: true,
+                                      ),
+                                      FieldSpec(
+                                        'handoverCode',
+                                        str.handoverCodeOptional,
+                                        optional: true,
+                                      ),
+                                    ],
+                                    transform: (b) {
+                                      final matches = receipts.where(
+                                        (r) => r['receiptId'] == p['receiptId'],
+                                      );
+                                      if (b['actualQty'] <= 0 ||
+                                          (matches.isNotEmpty &&
+                                              b['actualQty'] >
+                                                  matches
+                                                      .first['proposedQty'])) {
+                                        throw const FormatException();
+                                      }
+                                      return b;
+                                    },
+                                  );
+                                  final doneMission = res?['mission'];
+                                  if (context.mounted &&
+                                      doneMission is Json &&
+                                      doneMission['status'] == 'COMPLETED') {
+                                    await showDeliveryThankYouDialog(
+                                      context,
+                                      doneMission,
+                                      str,
+                                      receipt: res?['receipt'] is Json
+                                          ? res!['receipt'] as Json
+                                          : null,
                                     );
-                                    if (b['actualQty'] <= 0 ||
-                                        (matches.isNotEmpty &&
-                                            b['actualQty'] >
-                                                matches.first['proposedQty'])) {
-                                      throw const FormatException();
-                                    }
-                                    return b;
-                                  },
-                                ),
+                                  }
+                                },
                           child: Text(str.confirmReceipt),
                         ),
                       if (role == 'COORDINATOR')
                         OutlinedButton(
                           onPressed: !valid
                               ? null
-                              : () => action(
-                                  'Resolve receipt',
-                                  'resolve-receipt',
-                                  base: {
-                                    'receiptId': p['receiptId'],
-                                    'expectedVersion': version,
-                                  },
-                                  fields: const [
-                                    FieldSpec(
-                                      'actualQty',
-                                      'Verified physical quantity',
-                                      number: true,
-                                    ),
-                                    FieldSpec(
-                                      'reason',
-                                      'Reason for resolution',
-                                      multiline: true,
-                                    ),
-                                  ],
-                                  transform: (b) => {
-                                    ...b,
-                                    'handoverConfirmed': b['actualQty'] > 0,
-                                  },
-                                ),
+                              : () async {
+                                  final res = await action(
+                                    'Resolve receipt',
+                                    'resolve-receipt',
+                                    base: {
+                                      'receiptId': p['receiptId'],
+                                      'expectedVersion': version,
+                                    },
+                                    fields: const [
+                                      FieldSpec(
+                                        'actualQty',
+                                        'Verified physical quantity',
+                                        number: true,
+                                      ),
+                                      FieldSpec(
+                                        'reason',
+                                        'Reason for resolution',
+                                        multiline: true,
+                                      ),
+                                    ],
+                                    transform: (b) => {
+                                      ...b,
+                                      'handoverConfirmed': b['actualQty'] > 0,
+                                    },
+                                  );
+                                  final doneMission = res?['mission'];
+                                  if (context.mounted &&
+                                      doneMission is Json &&
+                                      doneMission['status'] == 'COMPLETED') {
+                                    await showDeliveryThankYouDialog(
+                                      context,
+                                      doneMission,
+                                      str,
+                                      receipt: res?['receipt'] is Json
+                                          ? res!['receipt'] as Json
+                                          : null,
+                                    );
+                                  }
+                                },
                           child: const Text('Resolve verified handover'),
                         ),
                       if (role == 'SHELTER_MANAGER' &&
