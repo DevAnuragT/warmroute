@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/actions.dart';
 import '../../app/async_view.dart';
+import '../../app/night.dart';
 import '../../app/theme.dart';
 import '../../core/api.dart';
 import '../../core/preferences.dart';
@@ -72,38 +73,74 @@ class _Applicant extends ConsumerWidget {
         shelter = await showDialog<Json>(
           context: context,
           builder: (dialogContext) => AlertDialog(
-            title: Text(s.t('Assign a shelter', 'एक आश्रय आवंटित करें')),
+            insetPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 24,
+            ),
+            contentPadding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+            actionsPadding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+            title: Row(
+              children: [
+                const ReliefArt(ReliefIcon.shelter, size: 28),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(s.t('Assign a shelter', 'एक आश्रय आवंटित करें')),
+                ),
+              ],
+            ),
             content: SizedBox(
               width: 420,
               child: SingleChildScrollView(
-                child: CatalogView(
-                  path: '/shelters',
-                  builder: (context, rows) {
-                    if (rows.isEmpty) {
-                      return Text(
-                        s.t('No shelters available', 'कोई आश्रय उपलब्ध नहीं'),
-                      );
-                    }
-                    return Column(
-                      children: [
-                        for (final candidate in rows)
-                          ListTile(
-                            title: Text(
-                              candidate['name']?.toString() ??
-                                  candidate['shelterId'].toString(),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      s.t(
+                        'Select the shelter ${row['name']} will manage.',
+                        '${row['name']} जिस आश्रय का प्रबंधन करेंगे उसे चुनें।',
+                      ),
+                      style: Theme.of(dialogContext).textTheme.bodyMedium,
+                    ),
+                    const SizedBox(height: 14),
+                    CatalogView(
+                      path: '/shelters',
+                      builder: (context, rows) {
+                        if (rows.isEmpty) {
+                          return StatePanel(
+                            icon: Icons.home_work_outlined,
+                            title: s.t(
+                              'No shelters available',
+                              'कोई आश्रय उपलब्ध नहीं',
                             ),
-                            subtitle: Text(candidate['shelterId'].toString()),
-                            onTap: () =>
-                                Navigator.of(dialogContext).pop(candidate),
-                          ),
-                      ],
-                    );
-                  },
+                            text: s.t(
+                              'Create a shelter before approving manager access.',
+                              'प्रबंधक अनुमति देने से पहले एक आश्रय बनाएँ।',
+                            ),
+                          );
+                        }
+                        return Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (var i = 0; i < rows.length; i++) ...[
+                              if (i > 0) const SizedBox(height: 8),
+                              _ShelterOptionCard(
+                                candidate: rows[i],
+                                onTap: () =>
+                                    Navigator.of(dialogContext).pop(rows[i]),
+                              ),
+                            ],
+                          ],
+                        );
+                      },
+                    ),
+                  ],
                 ),
               ),
             ),
             actions: [
-              TextButton(
+              OutlinedButton(
                 onPressed: () => Navigator.of(dialogContext).pop(),
                 child: Text(s.t('Cancel', 'रद्द करें')),
               ),
@@ -178,6 +215,71 @@ class _Applicant extends ConsumerWidget {
           ],
         ),
       ],
+    );
+  }
+}
+
+class _ShelterOptionCard extends ConsumerWidget {
+  final Json candidate;
+  final VoidCallback onTap;
+  const _ShelterOptionCard({required this.candidate, required this.onTap});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(preferencesProvider).strings;
+    final dark = isDarkTheme(context);
+    final shelterId = candidate['shelterId']?.toString() ?? '';
+    final name = candidate['name']?.toString();
+    final address = candidate['address']?.toString();
+    final open = candidate['open'];
+    final subtitle = (address != null && address.trim().isNotEmpty)
+        ? '$address · $shelterId'
+        : shelterId;
+    return Material(
+      color: dark ? darkPaper.withValues(alpha: 0.5) : paper,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: borderColor(context)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      (name != null && name.isNotEmpty) ? name : shelterId,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      subtitle,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    if (open is bool) ...[
+                      const SizedBox(height: 6),
+                      StatusChip(
+                        open ? s.t('Open', 'खुला') : s.t('Closed', 'बंद'),
+                        icon: open
+                            ? Icons.check_circle_outline
+                            : Icons.pause_circle_outline,
+                        warning: !open,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Icon(Icons.chevron_right_rounded, color: primaryAccent(context)),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

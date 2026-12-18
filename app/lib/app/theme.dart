@@ -116,6 +116,15 @@ ThemeData _theme(bool dark) {
         side: BorderSide(color: line),
       ),
     ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: surface,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: line),
+      ),
+      titleTextStyle: type(16, FontWeight.w700, tracking: -0.2),
+    ),
     inputDecorationTheme: InputDecorationTheme(
       isDense: true,
       contentPadding: const EdgeInsets.symmetric(horizontal: 13, vertical: 14),

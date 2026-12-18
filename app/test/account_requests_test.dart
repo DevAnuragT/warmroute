@@ -179,6 +179,11 @@ void main() {
         await tester.pumpAndSettle();
         if (approve) {
           expect(find.text('Assign a shelter'), findsOneWidget);
+          expect(
+            find.text('Select the shelter Test Volunteer will manage.'),
+            findsOneWidget,
+          );
+          expect(find.text('Open'), findsOneWidget);
           await tester.tap(find.text('Delhi Shelter'));
           await tester.pumpAndSettle();
         }
