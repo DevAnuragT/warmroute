@@ -1,3 +1,4 @@
+import '../../app/night.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -33,49 +34,88 @@ class _OffersPageState extends ConsumerState<OffersPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        PageHeading(
-          eyebrow: s.volunteerWorkspace,
-          title: s.nearbyMissions,
-          subtitle: s.nearbyMissionsSub,
+        NightScene(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              18,
+              16,
+              MediaQuery.sizeOf(context).width >= 720 ? 180 : 94,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  s.volunteerWorkspace,
+                  style: const TextStyle(
+                    color: amberGlow,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Text(
+                  s.t('Delhi winter relief', 'दिल्ली शीतकालीन राहत'),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 22,
+                    color: ivory,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
-        const SizedBox(height: 20),
-        const WeatherContextBanner(),
+        const SizedBox(height: 14),
         const VolunteerSummary(),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 12,
-          runSpacing: 8,
-          children: [
-            DropdownButton<String>(
-              hint: Text(s.allItems),
-              value: item,
-              items: [
-                DropdownMenuItem(value: '', child: Text(s.allItems)),
-                DropdownMenuItem(value: 'BLANKET', child: Text(s.blankets)),
-                DropdownMenuItem(value: 'JACKET', child: Text(s.jackets)),
-              ],
-              onChanged: (v) => setState(() => item = v == '' ? null : v),
-            ),
-            DropdownButton<String>(
-              hint: Text(s.allUrgency),
-              value: urgency,
-              items: [
-                DropdownMenuItem(value: '', child: Text(s.allUrgency)),
-                DropdownMenuItem(
-                  value: 'HIGH',
-                  child: Text(s.enumLabel('HIGH')),
-                ),
-                DropdownMenuItem(
-                  value: 'MEDIUM',
-                  child: Text(s.enumLabel('MEDIUM')),
-                ),
-                DropdownMenuItem(value: 'LOW', child: Text(s.enumLabel('LOW'))),
-              ],
-              onChanged: (v) => setState(() => urgency = v == '' ? null : v),
-            ),
-          ],
+        FilledButton.icon(
+          onPressed: () => context.go('/volunteer/map'),
+          icon: const Icon(Icons.near_me_outlined),
+          label: Text(s.t('View network map', 'नेटवर्क मानचित्र देखें')),
         ),
+        const WeatherContextBanner(),
+        const SizedBox(height: 12),
+        Text(s.nearbyMissions, style: Theme.of(context).textTheme.titleLarge),
         CatalogView(
+          onRefresh: () => ref.invalidate(resourceProvider('/dashboard')),
+          filters: Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            children: [
+              DropdownButton<String>(
+                style: Theme.of(context).textTheme.titleSmall,
+                underline: const SizedBox.shrink(),
+                hint: Text(s.allItems),
+                value: item,
+                items: [
+                  DropdownMenuItem(value: '', child: Text(s.allItems)),
+                  DropdownMenuItem(value: 'BLANKET', child: Text(s.blankets)),
+                  DropdownMenuItem(value: 'JACKET', child: Text(s.jackets)),
+                ],
+                onChanged: (v) => setState(() => item = v == '' ? null : v),
+              ),
+              DropdownButton<String>(
+                style: Theme.of(context).textTheme.titleSmall,
+                underline: const SizedBox.shrink(),
+                hint: Text(s.allUrgency),
+                value: urgency,
+                items: [
+                  DropdownMenuItem(value: '', child: Text(s.allUrgency)),
+                  DropdownMenuItem(
+                    value: 'HIGH',
+                    child: Text(s.enumLabel('HIGH')),
+                  ),
+                  DropdownMenuItem(
+                    value: 'MEDIUM',
+                    child: Text(s.enumLabel('MEDIUM')),
+                  ),
+                  DropdownMenuItem(
+                    value: 'LOW',
+                    child: Text(s.enumLabel('LOW')),
+                  ),
+                ],
+                onChanged: (v) => setState(() => urgency = v == '' ? null : v),
+              ),
+            ],
+          ),
           path: '/offers${query.isEmpty ? '' : '?$query'}',
           builder: (context, rows) {
             if (rows.isEmpty) {
@@ -88,14 +128,25 @@ class _OffersPageState extends ConsumerState<OffersPage> {
                 ),
               );
             }
-            return Column(
-              children: [
-                for (final offer in rows)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: OfferCard(offer: offer),
-                  ),
-              ],
+            return LayoutBuilder(
+              builder: (context, box) {
+                final columns = box.maxWidth >= 990
+                    ? 3
+                    : box.maxWidth >= 720
+                    ? 2
+                    : 1;
+                return Wrap(
+                  spacing: 12,
+                  runSpacing: 4,
+                  children: [
+                    for (final offer in rows)
+                      SizedBox(
+                        width: (box.maxWidth - 12 * (columns - 1)) / columns,
+                        child: OfferCard(offer: offer),
+                      ),
+                  ],
+                );
+              },
             );
           },
         ),
@@ -125,60 +176,68 @@ class VolunteerSummary extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (offline)
-          StatePanel(
-            icon: Icons.cloud_off_outlined,
-            title: data != null ? s.offlineReadOnly : 'Summary unavailable',
-            text: data == null
-                ? state.error.toString()
-                : '${s.cachedSnapshotLabel} · ${data['updatedAt'] ?? ''}',
-            retry: () => ref.invalidate(resourceProvider('/dashboard')),
+          ReadStatus(
+            updated: snap?.updated,
+            busy: state.isLoading,
+            refresh: () => ref.invalidate(resourceProvider('/dashboard')),
           ),
         if (data == null && !state.hasError) const LinearProgressIndicator(),
         if (data != null) ...[
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Relief network',
-                    style: Theme.of(context).textTheme.titleLarge,
+          Row(
+            children: [
+              for (final entry in [
+                (
+                  ReliefIcon.blankets,
+                  uncovered,
+                  s.t('items needed', 'वस्तुओं की ज़रूरत'),
+                ),
+                (
+                  ReliefIcon.shelter,
+                  data['operatingShelters'] ?? '–',
+                  s.t('open shelters', 'सक्रिय आश्रय'),
+                ),
+              ])
+                Expanded(
+                  child: Row(
+                    children: [
+                      ReliefArt(entry.$1, size: 46),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              entry.$2.toString(),
+                              style: Theme.of(context).textTheme.headlineLarge,
+                            ),
+                            Text(
+                              entry.$3,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
-                  Text(
-                    '$uncovered uncovered items · ${data['operatingShelters']} operating shelters',
-                  ),
-                  Text(
-                    state.hasError
-                        ? 'Stale snapshot · ${data['updatedAt']}'
-                        : 'Updated · ${data['updatedAt']}',
-                    style: TextStyle(color: mutedColor(context), fontSize: 12),
-                  ),
-                ],
-              ),
-            ),
+                ),
+            ],
           ),
+          const SizedBox(height: 12),
           for (final m in missions)
             Card(
               child: ListTile(
-                leading: Icon(
-                  m['planChange'] != null &&
-                          m['planVersion'] != m['acknowledgedVersion']
-                      ? Icons.warning_amber
-                      : Icons.route_outlined,
-                  color: primaryAccent(context),
-                ),
+                leading: const ReliefArt(ReliefIcon.van, size: 46),
                 title: Text(
                   m['planChange'] != null &&
                           m['planVersion'] != m['acknowledgedVersion']
-                      ? 'Mission plan updated · v${m['planVersion']}'
-                      : 'Active mission',
+                      ? "${s.planUpdated} · v${m['planVersion']}"
+                      : s.t('Active mission', 'सक्रिय मिशन'),
                 ),
                 subtitle: Text(
-                  "${m['initialQty']} ${label(m['itemType'])}s · ${label(m['status'])}",
+                  "${m['initialQty']} ${s.enumLabel(m['itemType'])}${s.hi ? '' : 's'} · ${s.enumLabel(m['status'])}",
                 ),
                 trailing: const Icon(Icons.chevron_right),
-                onTap: state.hasError
+                onTap: offline
                     ? null
                     : () => context.go(
                         '/volunteer/missions/${Uri.encodeComponent(m['missionId'].toString())}',
@@ -199,79 +258,125 @@ class OfferCard extends ConsumerWidget {
     final s = ref.watch(preferencesProvider).strings;
     final point = offer['point'] as Json? ?? {};
     final shelter = offer['shelter'] as Json? ?? {};
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Wrap(
-              spacing: 12,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text(
-                  '${offer['quantity']} ${s.enumLabel(offer['itemType'])}${s.hi ? '' : 's'}',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                StatusChip(
-                  '${s.enumLabel(offer['urgency'])} ${s.t('urgency', 'प्राथमिकता')}',
-                  icon: Icons.flag_outlined,
-                  warning: offer['urgency'] == 'HIGH',
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            LocationLine(
-              icon: Icons.location_on_outlined,
-              caption: s.t('Pickup', 'पिकअप'),
-              name: point['name']?.toString() ?? '',
-            ),
-            const SizedBox(height: 8),
-            LocationLine(
-              icon: Icons.volunteer_activism_outlined,
-              caption: s.t('Shelter', 'आश्रय'),
-              name: shelter['name']?.toString() ?? '',
-            ),
-            if (offer['distanceKm'] is num || offer['routeDistanceKm'] is num)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  [
-                    if (offer['distanceKm'] is num)
-                      '${(offer['distanceKm'] as num).toStringAsFixed(1)} km ${s.t('estimated distance', 'अनुमानित दूरी')}',
-                    if (offer['routeDistanceKm'] is num)
-                      '${(offer['routeDistanceKm'] as num).toStringAsFixed(1)} km ${s.routeLeg}',
-                  ].join(' · '),
-                ),
+    void view() => context.go(
+      '/volunteer/offer/${Uri.encodeComponent(offer['bundleId'].toString())}?shelterId=${Uri.encodeQueryComponent(shelter['shelterId'].toString())}',
+      extra: offer,
+    );
+    return Theme(
+      data: warmTheme(),
+      child: Builder(
+        builder: (context) => Card(
+          color: ivory,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: view,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 10, 2),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (offer['itemType'] == 'BLANKET')
+                        const ReliefArt(ReliefIcon.blankets, size: 38),
+                      Text(
+                        "${offer['quantity']} ${s.enumLabel(offer['itemType'])}${s.hi ? '' : 's'}",
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      StatusChip(
+                        "${s.enumLabel(offer['urgency'])} ${s.t('urgency', 'प्राथमिकता')}",
+                        icon: Icons.flag_outlined,
+                        warning: offer['urgency'] == 'HIGH',
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 9),
+                  for (final pickup in [true, false])
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: Row(
+                        children: [
+                          Icon(
+                            pickup
+                                ? Icons.trip_origin
+                                : Icons.location_on_outlined,
+                            size: 15,
+                            color: pickup
+                                ? const Color(0xffdb882d)
+                                : primaryAccent(context),
+                            semanticLabel: pickup
+                                ? s.t('Pickup', 'पिकअप')
+                                : s.t('Shelter', 'आश्रय'),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              (pickup ? point : shelter)['name']?.toString() ??
+                                  '',
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: inkColor(context),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (offer['distanceKm'] is num ||
+                      offer['routeDistanceKm'] is num)
+                    Text(
+                      [
+                        if (offer['distanceKm'] is num)
+                          "${(offer['distanceKm'] as num).toStringAsFixed(1)} km ${s.t('to pickup', 'पिकअप तक')}",
+                        if (offer['routeDistanceKm'] is num)
+                          "${(offer['routeDistanceKm'] as num).toStringAsFixed(1)} km ${s.routeLeg}",
+                      ].join(' · '),
+                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                s.viewMission,
+                                style: TextStyle(
+                                  color: primaryAccent(context),
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 5),
+                            Icon(
+                              Icons.arrow_forward_rounded,
+                              size: 15,
+                              color: primaryAccent(context),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: s.directions,
+                        onPressed: () => openExternalMaps(
+                          originLat: toDouble(point['lat']),
+                          originLng: toDouble(point['lng']),
+                          destLat: toDouble(shelter['lat']),
+                          destLng: toDouble(shelter['lng']),
+                          query:
+                              "${shelter['name'] ?? ''} ${shelter['address'] ?? ''}",
+                        ),
+                        icon: const Icon(Icons.directions_outlined),
+                      ),
+                    ],
+                  ),
+                ],
               ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: () => context.go(
-                    '/volunteer/offer/${Uri.encodeComponent(offer['bundleId'].toString())}?shelterId=${Uri.encodeQueryComponent(shelter['shelterId'].toString())}',
-                    extra: offer,
-                  ),
-                  icon: const Icon(Icons.arrow_forward),
-                  label: Text(s.viewMission),
-                ),
-                TextButton.icon(
-                  onPressed: () => openExternalMaps(
-                    originLat: toDouble(point['lat']),
-                    originLng: toDouble(point['lng']),
-                    destLat: toDouble(shelter['lat']),
-                    destLng: toDouble(shelter['lng']),
-                    query:
-                        "${shelter['name'] ?? ''} ${shelter['address'] ?? ''}",
-                  ),
-                  icon: const Icon(Icons.directions_outlined, size: 18),
-                  label: Text(s.directions),
-                ),
-              ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -332,13 +437,15 @@ class OfferDetail extends ConsumerStatefulWidget {
 
 class _OfferDetailState extends ConsumerState<OfferDetail> {
   Future<void> claim(Json offer) async {
+    final s = ref.read(preferencesProvider).strings;
     final result = await runAction(
       context,
       ref,
-      title: 'Claim mission',
+      title: s.claimMission,
       path: '/missions/claim',
-      description:
-          "Reserve ${offer['quantity']} ${label(offer['itemType'])}s from ${offer['point']['name']} for ${offer['shelter']['name']}?",
+      description: s.hi
+          ? "${offer['point']['name']} से ${offer['shelter']['name']} के लिए ${offer['quantity']} ${s.enumLabel(offer['itemType'])} आरक्षित करें?"
+          : "Reserve ${offer['quantity']} ${s.enumLabel(offer['itemType'])}${s.hi ? '' : 's'} from ${offer['point']['name']} for ${offer['shelter']['name']}?",
       base: {
         'pointId': offer['point']['pointId'],
         'bundleId': offer['bundleId'],
@@ -355,7 +462,9 @@ class _OfferDetailState extends ConsumerState<OfferDetail> {
 
   @override
   Widget build(BuildContext context) {
+    final s = ref.watch(preferencesProvider).strings;
     final value = ref.watch(catalogProvider('/offers'));
+    final stale = value.valueOrNull?.stale ?? false;
     final rows = value.valueOrNull?.items;
     Json? offer;
     if (rows != null) {
@@ -376,15 +485,24 @@ class _OfferDetailState extends ConsumerState<OfferDetail> {
           child: TextButton.icon(
             onPressed: () => context.go('/volunteer/home'),
             icon: const Icon(Icons.arrow_back),
-            label: const Text('Back to missions'),
+            label: Text(s.t('Back to missions', 'मिशनों पर वापस जाएँ')),
           ),
         ),
-        const PageHeading(
-          eyebrow: 'Volunteer workspace',
-          title: 'Mission preview',
-          subtitle: 'Review the pickup and shelter before reserving.',
+        PageHeading(
+          eyebrow: s.volunteerWorkspace,
+          title: s.t('Mission preview', 'मिशन का विवरण'),
+          subtitle: s.t(
+            'Review the pickup and shelter before reserving.',
+            'आरक्षण से पहले पिकअप और आश्रय जाँचें।',
+          ),
         ),
         const SizedBox(height: 20),
+        if (stale)
+          ReadStatus(
+            updated: value.valueOrNull?.updated,
+            busy: value.isLoading,
+            refresh: () => ref.invalidate(catalogProvider('/offers')),
+          ),
         if (value.isLoading && rows == null)
           const Center(child: CircularProgressIndicator())
         else if (value.hasError)
@@ -409,38 +527,40 @@ class _OfferDetailState extends ConsumerState<OfferDetail> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    "${offer['quantity']} ${label(offer['itemType'])}s",
+                    "${offer['quantity']} ${s.enumLabel(offer['itemType'])}${s.hi ? '' : 's'}",
                     style: Theme.of(context).textTheme.headlineMedium,
                   ),
                   StatusChip(
-                    "${label(offer['urgency'])} urgency",
+                    "${s.enumLabel(offer['urgency'])} ${s.t('urgency', 'प्राथमिकता')}",
                     icon: Icons.flag_outlined,
                     warning: offer['urgency'] == 'HIGH',
                   ),
                   const SizedBox(height: 16),
                   LocationLine(
                     icon: Icons.location_on_outlined,
-                    caption: 'Pickup',
+                    caption: s.t('Pickup', 'पिकअप'),
                     name:
                         "${offer['point']['name']} · ${offer['point']['address']}",
                   ),
                   const SizedBox(height: 12),
                   LocationLine(
                     icon: Icons.volunteer_activism_outlined,
-                    caption: 'Destination',
+                    caption: s.t('Destination', 'गंतव्य'),
                     name:
                         "${offer['shelter']['name']} · ${offer['shelter']['address']}",
                   ),
                   const SizedBox(height: 12),
-                  Text("Uncovered need: ${offer['uncoveredNeed']}"),
+                  Text(
+                    "${s.t('Uncovered need', 'बाकी ज़रूरत')} · ${offer['uncoveredNeed']}",
+                  ),
                 ],
               ),
             ),
           ),
           const SizedBox(height: 12),
           FilledButton(
-            onPressed: value.isLoading ? null : () => claim(offer!),
-            child: const Text('Claim mission'),
+            onPressed: value.isLoading || stale ? null : () => claim(offer!),
+            child: Text(s.claimMission),
           ),
         ],
       ],

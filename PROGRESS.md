@@ -1,5 +1,25 @@
 # WarmRoute progress
 
+## Direct volunteer access and shelter manager promotion · 18 December 2026
+
+- Switched verified email OTP registration (`POST /v1/access-requests`) to immediate active `VOLUNTEER` access without coordinator queuing, and restricted the coordinator **Approvals** queue (`GET /v1/access-requests`, `POST /v1/access-requests/shelter-manager`, `POST /v1/access-requests/{sub}/decision`) to `SHELTER_MANAGER` promotion requests with required `shelterId` assignment.
+- Serialized shelter-manager promotions against concurrent volunteer claims (`AdvanceMissionGuard` in `Users#mission-guards`, `GuardRole` condition checks, and active `RESERVED`/`IN_TRANSIT` mission block returning `ACTIVE_MISSIONS`), updated `infra/template.yaml` `SubmitAndDecideAccess` IAM policy to allow `${PilotScope}#mission-guards`, and set a clearer zero-cost Cognito `VerificationMessageTemplate` (`EmailSubject` and `EmailMessage` with `{####}`) plus a client spam-folder hint.
+- Verified locally after completion: `go vet ./...`, `go test -race -count=1 ./internal/...` (all 7 tested packages pass), `WARMROUTE_DYNAMODB_LOCAL_PORT=18999 go test -race -count=1 ./tests` (all 7 local DynamoDB integration tests pass; live AWS-only tests skipped), `sam validate --lint`, `sam build`, `dart format --output=none --set-exit-if-changed lib test` (`0` changes across 45 files), `flutter analyze` (`0` issues), `flutter test` (`43/43` pass across all suites), plus Flutter release web and `android-arm64` APK builds. Live `warmroute-pilot` and Amplify Hosting remain on the prior `v1` release pending deployment approval.
+
+## Email verification and approvals · 18 December 2026
+
+- Replaced manual invitation copying with Cognito signup, email code verification, resend, automatic enrollment, pending status refresh and coordinator approval or denial. Approval creates a volunteer membership only. Applicant emails stay out of the offline cache.
+- [Web signup](docs/demo/delhi-after-dark/signup.png) and [Android Hindi signup](docs/demo/delhi-after-dark/signup-hi.png) reviewed. Flutter analysis clean, 42 tests passed. SAM lint and build, Go vet and full race tests with DynamoDB Local passed. Corrected a catalog test origin that had become closer to a seeded pickup.
+- Deployed SAM and Amplify main job 15. Verified the live bundle checksum and signup in Chrome. Cognito and Flutter now require at least eight characters, with uppercase, lowercase, digit and symbol. Tested seven-character rejection and eight-character acceptance.
+- With delivery suppressed, two temporary Cognito identities verified pending-user isolation, idempotent request submission and coordinator queue visibility. Both identities and their records were removed. Approval and denial were tested locally. Live email delivery was skipped at the user's request.
+
+## Delhi After Dark · 18 December 2026
+
+- Completed shared artwork, midnight and light themes, volunteer manifests, schematic network and inspectors, version-driven cargo splits, proportional custody bars, coordinator attention queue, Lab, sign-in and supporting role screens. New installs default to dark. Saved preferences take precedence.
+- Existing APIs and transaction rules retained. The map shows logical connections and eligible volunteer offers. Directions open separately. A superseded plan cannot be restored.
+- Flutter analysis clean, 35 tests passed, web and ARM64 release builds successful. [Visual review](docs/demo/delhi-after-dark/README.md) covers all roles with local fixtures, plus release sign-in on Chrome and Android. No new cloud transaction was performed.
+- Published with the signup release above. Earlier deployment notes below refer to previous builds.
+
 ## Milestones and dependencies
 
 | Milestone | P0 scope and exit gate | Depends on | Safe parallel work |
@@ -69,8 +89,37 @@ P1/P2 remain pending until P0 release gates pass. Use ARTEMIS exploration before
 - Promoted & verified live on AWS (`warmroute-pilot` `ap-south-1`): EventBridge `ReservationExpiry` Lambda sweeps in CloudWatch (`41.52 ms` warm, `32 MB` max memory, 0 errors); `TestAWSFeatureLifecycle` (`south-delhi#audit_1797515565`, `1.27s`); `TestAWSReservationRace` (`south-delhi#audit_race_1797515565`, `5.39s`, 1 claim / 99 conflicts); Amplify Hosting `d2hz0rru7x63hc` job `8` `SUCCEED` (`HTTP 200` on `/`, `/volunteer/home`, `/volunteer/map`, `/coordinator/overview`, `/shelter/home`, `204` CORS & `401` auth gate on `/v1/dashboard`, `/v1/analytics`, `/qr`).
 - Verified end-to-end on Android `emulator-5554` (`org.warmroute.warmroute`) via `adb` + screenshots: `Reset password` flow, live Cognito `USER_SRP_AUTH`, Coordinator (`Overview`, live `14.6°C` Open-Meteo `F20` banner, `Shelter demand`, `Profile`), Volunteer (`Home`, `Map` button contrast fix in Light Mode, `हिन्दी` + `Dark` Mode, and live `Offline — read only` fallback via `svc wifi disable` / `svc data disable`), with all temporary smoke identities cleaned up and [README.md](README.md) / [app/README.md](app/README.md) synced.
 
-### Pending
+### Mobile design revision and release
 
-- Verify https://main.d2hz0rru7x63hc.amplifyapp.com interactively in Chrome (requires `chrome://inspect/#remote-debugging` if automated via DevTools) and record the release demo.
+- Replaced oversized offline panels with compact status rows, localized timestamps and a refresh action. Simplified the volunteer map heading, grouped pickup and shelter stops, and prioritized the route list when coordinates are absent. Cached routes hide unavailable actions. Refresh reloads all three map sources.
+- Restricted cache fallback to connection failures and server errors. Added regression coverage for HTTP 403 after a cache has been populated.
+- Flutter formatting and analysis passed, all 30 tests passed, and release web and Android ARM64 builds succeeded. Installed the APK on emulator-5554. The existing session returned access denied after restart.
+- Updated the existing Amplify pilot with approval. Job 9 succeeded. The former rewrite served HTML for icon fonts. Verified the deployed JS and OTF match the release files, WebAssembly returns application/wasm, and Chrome renders icons and opens password reset from sign-in.
+- The [earlier map clip](docs/demo/volunteer-map.mp4) used simulated recovery and sample coordinates. The latest Android screenshots below use pilot data.
+
+### Three-role walkthrough and compact release complete
+
+- [Watch the 1 minute 55 second walkthrough](docs/demo/walkthrough.mp4). The volunteer tour starts at 0:00, shelter at 0:17 and coordinator at 0:25. The live reservation starts at 0:55, cancellation at 1:15 and isolated Lab at 1:21. The video includes the transaction screens captured before the final sizing pass. The three workspace tours show the compact release.
+- Checked all role routes in authenticated Chrome at 390 × 844 and 1280 × 800. Reviewed create/edit point, donation, shelter, demand, activity detail, profile, filters and claim dialogs without submitting inventory edits. Checked pending handover views separately using local sample responses.
+- Reduced header, navigation, typography, badges and button sizes while retaining the color palette. Moved weather detail into an expandable row, combined filters and refresh on volunteer home, replaced nested demand cards with divided rows, and grouped coordinator stock counts. Disabled claims on stale previews. Updated the mission back link, local expiry display and role-specific empty states.
+- The user-approved reservation of 10 blankets was visible to all three roles. The coordinator saw 40 available and 10 reserved. Cancellation restored 50 available, zero reserved and zero active missions. Both events remain in pilot history. No physical pickup or handover was submitted in the pilot.
+- Isolated Lab run `zux5byyoj2lcvkqaxcjp73mdof` produced one winner and one conflict. Verified pickup, reduced demand, revised plan of 10 / 30, acknowledgement, delivery of all 40, matched replay and all three integrity checks.
+- Amplify job 12 succeeded. Deployed JavaScript matched the local release. Formatting, static analysis, 30 Flutter tests, Android ARM64 build and install passed. Verified all three accounts on emulator-5554, including Hindi dark mode and [offline](docs/demo/offline-hi.png) to [online](docs/demo/online-hi.png) recovery. Signed out and verified deletion of all three temporary Cognito users and DynamoDB memberships.
+- Current mobile screens include [volunteer](docs/demo/volunteer-home.png), [shelter](docs/demo/shelter-home.png) and [coordinator](docs/demo/coordinator-overview.png). Pilot locations lack coordinates, so the map uses the address list.
+
+### Navigation, authentication and Lab review
+
+- Amplify job 13 succeeded and the deployed JavaScript matched the tested release. Installed the Android ARM64 release on emulator-5554. All 33 Flutter tests, formatting and static analysis passed.
+- [Bottom navigation](docs/demo/navigation.png) follows the page palette with an active tab marker. Replaced segmented checkmarks, adjusted action spacing, combined map filter and refresh, and checked the narrow layout at 320 px and on [Android in Hindi dark mode](docs/demo/navigation-hi.png).
+- [Claim results](docs/demo/claim-results.png) show the winning reservation first and compare response times. Technical details expand to reveal IDs and HTTP codes. Tested 150% text scaling in both themes and a rejected request faster than the winner. The earlier walkthrough predates this revision.
+- Confirmed live admin-only registration, rejected unknown email, unauthenticated 401 and valid Cognito identity without membership 403. Malformed email was rejected before any Cognito request. Removed all three temporary accounts and memberships after verification.
+
+### Map spacing
+
+- Reduced map-only outer padding from 16 to 10 logical pixels on phones. Wider layouts use 16 with a 1000-pixel content cap. Other pages retain their previous padding.
+- Amplify job 14 succeeded and the live JavaScript matched the release. Installed the ARM64 build on emulator-5554. Verified both margins at widths 320 and 390 and the content cap at 1280 in the router widget test. The AWS admin session expired before a repeat signed-in browser check.
+
+### Optional follow-up
+
 - ARTEMIS Android UI automation requires a configured multimodal provider credential. It must be added to `/Users/anurag/artemis/.env` or the MCP server environment, then the MCP server must be restarted.
 - Paid/external-provider add-ons (`F14` hosted vector map tiles, `F15` external push broker) remain omitted without external billing/credentials.

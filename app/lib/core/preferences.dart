@@ -15,7 +15,7 @@ class AppPreferences extends ChangeNotifier {
   final PendingStore _store;
 
   AppLanguage _language = AppLanguage.en;
-  ThemeMode _themeMode = ThemeMode.light;
+  ThemeMode _themeMode = ThemeMode.dark;
 
   AppPreferences({PendingStore? store})
     : _store = store ?? const SecurePendingStore();
@@ -33,7 +33,7 @@ class AppPreferences extends ChangeNotifier {
       _themeMode = data['theme'] == 'dark' ? ThemeMode.dark : ThemeMode.light;
       notifyListeners();
     } catch (_) {
-      // Keep default light/English preferences if storage is unavailable.
+      // Keep default dark/English preferences if storage is unavailable.
     }
   }
 

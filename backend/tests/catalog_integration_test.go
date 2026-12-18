@@ -77,7 +77,8 @@ func TestCatalogOffersAndShelterClosure(t *testing.T) {
 	}
 
 	const getOffers = "GET /v1/offers"
-	offerQuery := map[string]string{"limit": "1", "lat": "28.55", "lng": "77.21"}
+	// Start at the created point so later seed coordinates cannot outrank it.
+	offerQuery := map[string]string{"limit": "1", "lat": "28.56", "lng": "77.22"}
 	readOffers := func(query map[string]string) browse.Page[browse.Offer] {
 		t.Helper()
 		return decodeResponse[browse.Page[browse.Offer]](t, invokeWithQuery(ctx, api, getOffers, people.Volunteer, "access", uuid(19), "", "", query), 200)

@@ -1,3 +1,4 @@
+import '../../app/visualizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -73,6 +74,7 @@ class _MissionListState extends ConsumerState<MissionList> {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             SegmentedButton<bool>(
+              showSelectedIcon: false,
               segments: [
                 ButtonSegment(value: false, label: Text(s.active)),
                 ButtonSegment(value: true, label: Text(s.history)),
@@ -140,11 +142,32 @@ class _MissionListState extends ConsumerState<MissionList> {
             if (visible.isEmpty) {
               return StatePanel(
                 icon: Icons.route_outlined,
-                title: s.t('No missions', 'कोई मिशन नहीं'),
-                text: s.t(
-                  'Missions will appear here when available.',
-                  'उपलब्ध होने पर मिशन यहाँ दिखेंगे।',
-                ),
+                title: history
+                    ? s.t('No past missions', 'कोई पुराना मिशन नहीं')
+                    : exceptions
+                    ? s.t('No exceptions', 'कोई समस्या नहीं')
+                    : role == 'SHELTER_MANAGER'
+                    ? s.t('No incoming deliveries', 'कोई डिलीवरी नहीं')
+                    : s.t('No active missions', 'कोई सक्रिय मिशन नहीं'),
+                text: history
+                    ? s.t(
+                        'Completed and cancelled missions appear here.',
+                        'पूरे और रद्द किए गए मिशन यहाँ दिखेंगे।',
+                      )
+                    : exceptions
+                    ? s.t(
+                        'No missions need your attention.',
+                        'किसी मिशन में मदद की ज़रूरत नहीं है।',
+                      )
+                    : role == 'VOLUNTEER'
+                    ? s.t(
+                        'Choose a pickup to start your first route.',
+                        'मार्ग शुरू करने के लिए पिकअप चुनें।',
+                      )
+                    : s.t(
+                        'New reservations will appear here automatically.',
+                        'नए आरक्षण यहाँ अपने आप दिखेंगे।',
+                      ),
               );
             }
             return Column(
@@ -172,7 +195,12 @@ class _MissionListState extends ConsumerState<MissionList> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '${s.enumLabel(m['status'])} · ${m['remainingCargo'] ?? m['initialQty']} ${s.t('remaining', 'शेष')} · ${m['missionId']}',
+                            [
+                              s.enumLabel(m['status']),
+                              if (m['status'] == 'IN_TRANSIT')
+                                "${m['remainingCargo']} ${s.t('remaining', 'शेष')}",
+                              m['missionId'],
+                            ].join(' · '),
                           ),
                           if (m['planChange'] != null &&
                               m['planVersion'] != m['acknowledgedVersion'])
@@ -208,11 +236,18 @@ class _MissionListState extends ConsumerState<MissionList> {
         if (role == 'VOLUNTEER')
           OutlinedButton(
             onPressed: () => context.go('/volunteer/home'),
-            child: const Text('Browse missions'),
+            child: Text(s.t('Browse missions', 'मिशन खोजें')),
           ),
       ],
     );
   }
+}
+
+String _expiryTime(BuildContext context, String raw) {
+  final at = DateTime.tryParse(raw)?.toLocal();
+  if (at == null) return raw;
+  final day = MaterialLocalizations.of(context).formatMediumDate(at);
+  return '$day · ${TimeOfDay.fromDateTime(at).format(context)}';
 }
 
 class MissionDetail extends ConsumerWidget {
@@ -283,7 +318,9 @@ class MissionDetail extends ConsumerWidget {
                   : missionRoute(role, '').replaceFirst(RegExp(r'/$'), ''),
             ),
             icon: const Icon(Icons.arrow_back),
-            label: Text(str.navTitle('Missions')),
+            label: Text(
+              str.navTitle(role == 'SHELTER_MANAGER' ? 'Incoming' : 'Missions'),
+            ),
           ),
         ),
         PageHeading(
@@ -293,43 +330,99 @@ class MissionDetail extends ConsumerWidget {
         ),
         const SizedBox(height: 16),
         if (offline)
-          StatePanel(
-            icon: Icons.cloud_off_outlined,
-            title: m != null ? str.offlineReadOnly : str.unableToRefresh,
-            text: m != null
-                ? str.t(
-                    'Showing cached mission state. Actions are disabled until refreshed.',
-                    'कैश की गई मिशन स्थिति दिख रही है। रीफ़्रेश होने तक क्रियाएँ बंद हैं।',
-                  )
-                : state.error.toString(),
-            retry: () => ref.invalidate(resourceProvider(path)),
+          ReadStatus(
+            updated: snap?.updated,
+            busy: state.isLoading,
+            refresh: () => ref.invalidate(resourceProvider(path)),
           ),
         if (m == null && !state.hasError)
           const Center(child: CircularProgressIndicator()),
         if (m != null) ...[
-          Text(
-            offline
-                ? str.offlineReadOnly
-                : state.isLoading
-                ? '${str.refreshing}…'
-                : str.t('Updated from server', 'सर्वर से अद्यतन'),
-            style: TextStyle(color: mutedColor(context)),
-          ),
+          if (m['planChange'] case final Json change)
+            Card(
+              color: const Color(0xfffff4e2),
+              child: Theme(
+                data: warmTheme(),
+                child: ExpansionTile(
+                  leading: const Icon(Icons.alt_route_rounded, color: forest),
+                  title: Text(
+                    str.planUpdated,
+                    style: const TextStyle(
+                      color: ink,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  subtitle: Text(
+                    change['reason']?.toString() ?? '',
+                    style: const TextStyle(color: muted),
+                  ),
+                  expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                  childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  children: [
+                    Text(
+                      "${str.t('Previous plan', 'पिछली योजना')} · v${change['previousVersion']}",
+                    ),
+                    for (final stop
+                        in (change['previousStops'] as List? ?? const [])
+                            .whereType<Json>())
+                      Text(
+                        "${location(stop['shelterId'])} · ${stop['remainingQty']}",
+                      ),
+                    if (change['previousUnassignedQty'] != null)
+                      Text(
+                        "${str.t('Unassigned previously', 'पहले अनावंटित')} · ${change['previousUnassignedQty']}",
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          if (m['status'] == 'IN_TRANSIT' || m['status'] == 'RESERVED') ...[
+            Redistribution(mission: m, strings: str),
+            if (role == 'VOLUNTEER' && m['status'] == 'IN_TRANSIT')
+              if (m['acknowledgedVersion'] != plan)
+                FilledButton(
+                  onPressed: !valid
+                      ? null
+                      : () => action(
+                          'Accept updated plan',
+                          'acknowledge',
+                          base: {'planVersion': plan},
+                        ),
+                  child: Text(str.acceptUpdatedPlan),
+                ),
+
+            const SizedBox(height: 12),
+          ],
           Card(
             child: Padding(
               padding: const EdgeInsets.all(20),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  StatusChip(str.enumLabel(m['status'])),
-                  Text(
-                    '${m['initialQty']} ${str.enumLabel(m['itemType'])}${str.hi ? '' : 's'}',
-                    style: Theme.of(context).textTheme.headlineMedium,
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        "${m['initialQty']} ${str.enumLabel(m['itemType'])}${str.hi ? '' : 's'}",
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      StatusChip(
+                        str.enumLabel(m['status']),
+                        icon: m['status'] == 'IN_TRANSIT'
+                            ? Icons.local_shipping_outlined
+                            : m['status'] == 'RESERVED'
+                            ? Icons.schedule
+                            : Icons.info_outline,
+                      ),
+                    ],
                   ),
-                  Text(
-                    '${str.t('Mission', 'मिशन')} · $id',
-                    style: TextStyle(color: mutedColor(context)),
+                  SelectableText(
+                    "${str.t('Mission', 'मिशन')} · $id",
+                    style: TextStyle(fontSize: 12, color: mutedColor(context)),
                   ),
+                  const Divider(height: 22),
                   Row(
                     children: [
                       Expanded(
@@ -353,51 +446,60 @@ class MissionDetail extends ConsumerWidget {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  Text(
-                    'Remaining ${m['remainingCargo']} · Delivered ${m['deliveredQty']} · Returned ${m['returnedQty']}',
-                  ),
-                  Text('Plan $plan · Acknowledged ${m['acknowledgedVersion']}'),
+                  if (m['status'] != 'RESERVED')
+                    Wrap(
+                      spacing: 22,
+                      runSpacing: 6,
+                      children: [
+                        for (final entry in {
+                          'remainingCargo': str.t('Remaining', 'शेष'),
+                          'deliveredQty': str.t('Delivered', 'वितरित'),
+                          'returnedQty': str.t('Returned', 'वापस'),
+                        }.entries)
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                "${m[entry.key] ?? 0}",
+                                style: Theme.of(context).textTheme.titleLarge,
+                              ),
+                              Text(
+                                entry.value,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: mutedColor(context),
+                                ),
+                              ),
+                            ],
+                          ),
+                      ],
+                    ),
+                  if (m['status'] == 'IN_TRANSIT')
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        m['acknowledgedVersion'] == plan
+                            ? str.t(
+                                'Plan $plan accepted',
+                                'योजना $plan स्वीकृत',
+                              )
+                            : str.t(
+                                'Plan $plan needs review',
+                                'योजना $plan की समीक्षा करें',
+                              ),
+                      ),
+                    ),
                   if (m['status'] == 'RESERVED' &&
                       m['expiresAt'] != null &&
                       m['expiresAt'].toString().isNotEmpty)
                     Text(
-                      '${str.t('Reservation expires', 'आरक्षण समाप्ति')} · ${m['expiresAt']}',
+                      "${str.t('Reservation expires', 'आरक्षण समाप्ति')} · ${_expiryTime(context, m['expiresAt'])}",
                       style: TextStyle(color: mutedColor(context)),
                     ),
                 ],
               ),
             ),
           ),
-          if (m['planChange'] is Json)
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    StatusChip(
-                      str.planUpdated,
-                      warning: true,
-                      icon: Icons.warning_amber,
-                    ),
-                    Text(m['planChange']['reason'].toString()),
-                    Text(
-                      'Previous plan · v${m['planChange']['previousVersion']}',
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    for (final s
-                        in (m['planChange']['previousStops'] as List? ??
-                            const []))
-                      Text(
-                        '${location(s['shelterId'])} · ${s['remainingQty']}',
-                      ),
-                    Text(
-                      'Unassigned previously · ${m['planChange']['previousUnassignedQty']}',
-                    ),
-                  ],
-                ),
-              ),
-            ),
           if (m['exception'] is Json)
             Card(
               child: Padding(
@@ -425,7 +527,11 @@ class MissionDetail extends ConsumerWidget {
                 ),
               ),
             ),
-          Text('Current stops', style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 12),
+          Text(
+            str.t('Current stops', 'वर्तमान पड़ाव'),
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
           for (final s in stops)
             Card(
               child: Padding(
@@ -505,9 +611,14 @@ class MissionDetail extends ConsumerWidget {
                 ),
               ),
             ),
-          Text('Unassigned cargo · ${m['unassignedQty']}'),
+          if ((m['unassignedQty'] ?? 0) > 0)
+            StatusChip(
+              "${str.t('Unassigned cargo', 'बिना आवंटन का सामान')} · ${m['unassignedQty']}",
+              warning: true,
+              icon: Icons.warning_amber,
+            ),
           ExpansionTile(
-            title: const Text('Receipt history'),
+            title: Text(str.t('Receipt history', 'रसीदों का इतिहास')),
             children: [
               CatalogView(
                 path: '$path/receipts',
@@ -534,7 +645,7 @@ class MissionDetail extends ConsumerWidget {
           if (pending.isNotEmpty) ...[
             const SizedBox(height: 16),
             Text(
-              'Pending receipts',
+              str.t('Pending receipts', 'लंबित रसीदें'),
               style: Theme.of(context).textTheme.titleLarge,
             ),
             for (final p in pending)
@@ -544,8 +655,8 @@ class MissionDetail extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const StatusChip(
-                        'Awaiting receipt',
+                      StatusChip(
+                        str.t('Awaiting receipt', 'रसीद की प्रतीक्षा'),
                         warning: true,
                         icon: Icons.schedule,
                       ),
@@ -712,17 +823,6 @@ class MissionDetail extends ConsumerWidget {
             ),
           ],
           if (role == 'VOLUNTEER' && m['status'] == 'IN_TRANSIT') ...[
-            if (m['acknowledgedVersion'] != plan)
-              FilledButton(
-                onPressed: !valid
-                    ? null
-                    : () => action(
-                        'Accept updated plan',
-                        'acknowledge',
-                        base: {'planVersion': plan},
-                      ),
-                child: Text(str.acceptUpdatedPlan),
-              ),
             OutlinedButton(
               onPressed: !valid
                   ? null

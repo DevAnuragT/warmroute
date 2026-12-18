@@ -52,8 +52,10 @@ final catalogProvider = FutureProvider.autoDispose.family<Snapshot, String>((
     final items = await api.pages(path);
     if (cache != null) unawaited(cache.saveList(path, items));
     return Snapshot(items);
-  } catch (_) {
+  } on ApiFailure catch (error) {
     failed = true;
+    // Never substitute cached workspace data after access denial.
+    if (error.status != 0 && error.status < 500) rethrow;
     final cached = await cache?.loadList(path);
     if (cached != null) {
       return Snapshot(cached.data, updated: cached.cachedAt, stale: true);
@@ -92,8 +94,10 @@ final resourceProvider = FutureProvider.autoDispose
         final data = await api.request(path);
         if (cache != null) unawaited(cache.saveResource(path, data));
         return ResourceSnapshot(data);
-      } catch (_) {
+      } on ApiFailure catch (error) {
         failed = true;
+        // Never substitute cached workspace data after access denial.
+        if (error.status != 0 && error.status < 500) rethrow;
         final cached = await cache?.loadResource(path);
         if (cached != null) {
           return ResourceSnapshot(

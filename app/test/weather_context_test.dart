@@ -53,6 +53,8 @@ void main() {
           findsOneWidget,
         );
         expect(find.textContaining('Foggy'), findsOneWidget);
+        await tester.tap(find.byType(ExpansionTile));
+        await tester.pumpAndSettle();
         expect(
           find.textContaining('Source: Open-Meteo · 2026-12-17T13:30Z'),
           findsOneWidget,

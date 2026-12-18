@@ -11,6 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 
+	"warmroute/backend/internal/access"
 	"warmroute/backend/internal/auth"
 	"warmroute/backend/internal/browse"
 	"warmroute/backend/internal/catalog"
@@ -43,6 +44,7 @@ func main() {
 	catalogService := catalog.Writes{Store: store}
 	api := transport.API{
 		Membership:   auth.Membership{Store: store, Scope: scope},
+		Access:       access.Service{Store: store, Query: store, Scope: scope},
 		Reservations: service.Reservations{Store: store},
 		Browse:       browse.Reads{Store: store, Query: store},
 		Catalog:      catalogService,

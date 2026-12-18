@@ -56,7 +56,8 @@ class ReadCache {
     return CacheIdentity(scopeKey, userId);
   }
 
-  static bool cacheablePath(String path) => !path.startsWith('/lab');
+  static bool cacheablePath(String path) =>
+      !path.startsWith('/lab') && !path.startsWith('/access-requests');
 
   static String _hash(List<String> parts) => sha256
       .convert(

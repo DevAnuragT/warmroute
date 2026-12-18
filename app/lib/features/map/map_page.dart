@@ -4,8 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../app/async_view.dart';
 import '../../app/theme.dart';
+import '../../app/night.dart';
 import '../../core/api.dart';
 import '../../core/catalog.dart';
+import '../../core/l10n.dart';
 import '../../core/preferences.dart';
 import 'external_maps.dart';
 
@@ -25,22 +27,170 @@ const _referencePoints = [
 class _MapPin {
   final String id, title, subtitle;
   final bool isPoint;
-  final double lat, lng;
+  final double? lat, lng;
+  final int? quantity;
+  final bool urgent;
   const _MapPin({
     required this.id,
     required this.title,
     required this.subtitle,
     required this.isPoint,
-    required this.lat,
-    required this.lng,
+    this.lat,
+    this.lng,
+    this.quantity,
+    this.urgent = false,
   });
+
+  Color get color => isPoint
+      ? amberGlow
+      : urgent
+      ? const Color(0xffff947f)
+      : mintGlow;
 }
 
 class _RouteEdge {
-  final _MapPin from;
-  final _MapPin to;
-  final double km;
-  const _RouteEdge(this.from, this.to, this.km);
+  final String from, to;
+  final int quantity;
+  final bool active, inTransit;
+  const _RouteEdge(
+    this.from,
+    this.to,
+    this.quantity, {
+    this.active = false,
+    this.inTransit = false,
+  });
+}
+
+List<Json> _rows(Object? rows) =>
+    (rows as List? ?? const []).whereType<Json>().toList();
+
+int _sum(List<Json> rows, String key) => rows.fold<int>(
+  0,
+  (total, row) => total + ((row[key] as num?)?.toInt() ?? 0),
+);
+
+class _NetworkData {
+  final List<_MapPin> pins;
+  final List<_RouteEdge> edges;
+  const _NetworkData(this.pins, this.edges);
+
+  factory _NetworkData.build(
+    List<Json> points,
+    List<Json> shelters,
+    List<Json> offers,
+    Json dashboard, {
+    required bool coordinator,
+  }) {
+    final locations = <String, Json>{};
+    for (final p in points) {
+      locations['pt:${p['pointId']}'] = p;
+    }
+    for (final sh in shelters) {
+      locations['sh:${sh['shelterId']}'] = sh;
+    }
+    for (final offer in offers) {
+      if (offer['point'] case final Json point) {
+        locations.putIfAbsent('pt:${point['pointId']}', () => point);
+      }
+      if (offer['shelter'] case final Json shelter) {
+        locations.putIfAbsent('sh:${shelter['shelterId']}', () => shelter);
+      }
+    }
+    final stock = _rows(dashboard['stockByPoint']);
+    final demands = _rows(dashboard['demand']);
+    for (final row in stock) {
+      locations.putIfAbsent('pt:${row['pointId']}', () => row);
+    }
+    for (final row in demands.where((row) => row['open'] != false)) {
+      locations.putIfAbsent('sh:${row['shelterId']}', () => row);
+    }
+    final pins = <_MapPin>[];
+    for (final entry in locations.entries) {
+      final row = entry.value;
+      final isPoint = entry.key.startsWith('pt:');
+      final id = entry.key.substring(3);
+      final localDemand = demands
+          .where((d) => d['shelterId'].toString() == id)
+          .toList();
+      final shelterDemand = localDemand.isEmpty
+          ? _rows(row['demands'])
+          : localDemand;
+      final stockRows = stock
+          .where((p) => p['pointId'].toString() == id)
+          .toList();
+      final proposed = <String, Json>{
+        for (final offer in offers)
+          if ((offer['point'] as Json?)?['pointId']?.toString() == id)
+            offer['bundleId'].toString(): offer,
+      }.values.toList();
+      final offerNeeds = <String, Json>{
+        for (final offer in offers)
+          if ((offer['shelter'] as Json?)?['shelterId']?.toString() == id)
+            offer['itemType'].toString(): offer,
+      }.values.toList();
+      final needRows = shelterDemand.isEmpty ? offerNeeds : shelterDemand;
+      pins.add(
+        _MapPin(
+          id: entry.key,
+          title: (row['name'] ?? id).toString(),
+          subtitle: (row['address'] ?? '').toString(),
+          isPoint: isPoint,
+          lat: toDouble(row['lat']),
+          lng: toDouble(row['lng']),
+          quantity: isPoint
+              ? coordinator
+                    ? stockRows.isEmpty
+                          ? null
+                          : _sum(stockRows, 'available')
+                    : proposed.isEmpty
+                    ? null
+                    : _sum(proposed, 'quantity')
+              : needRows.isEmpty
+              ? null
+              : _sum(needRows, 'uncoveredNeed'),
+          urgent:
+              !isPoint &&
+              needRows.any(
+                (d) => d['urgency'] == 'HIGH' && _sum([d], 'uncoveredNeed') > 0,
+              ),
+        ),
+      );
+    }
+    pins.sort((a, b) => a.id.compareTo(b.id));
+    final active = <_RouteEdge>[];
+    for (final mission in _rows(dashboard['activeMissions'])) {
+      for (final stop in _rows(mission['stops'])) {
+        final quantity = _sum([stop], 'remainingQty');
+        if (quantity > 0) {
+          active.add(
+            _RouteEdge(
+              'pt:${mission['pointId']}',
+              'sh:${stop['shelterId']}',
+              quantity,
+              active: true,
+              inTransit: mission['status'] == 'IN_TRANSIT',
+            ),
+          );
+        }
+      }
+    }
+    final proposed = <String, List<Json>>{};
+    for (final offer in offers) {
+      final from = 'pt:${(offer['point'] as Json?)?['pointId']}';
+      final to = 'sh:${(offer['shelter'] as Json?)?['shelterId']}';
+      proposed.putIfAbsent('$from|$to', () => []).add(offer);
+    }
+    return _NetworkData(pins, [
+      for (final entry in proposed.entries)
+        if (!active.any((e) => '${e.from}|${e.to}' == entry.key))
+          _RouteEdge(
+            entry.key.split('|').first,
+            entry.key.split('|').last,
+            _sum(entry.value, 'quantity'),
+          ),
+      ...active,
+    ]);
+  }
 }
 
 class VolunteerMapPage extends ConsumerStatefulWidget {
@@ -51,7 +201,6 @@ class VolunteerMapPage extends ConsumerStatefulWidget {
 
 class _VolunteerMapPageState extends ConsumerState<VolunteerMapPage> {
   String refId = 'none';
-  String? selectedId;
 
   _ReferencePoint get _selectedRef => _referencePoints.firstWhere(
     (r) => r.id == refId,
@@ -65,166 +214,104 @@ class _VolunteerMapPageState extends ConsumerState<VolunteerMapPage> {
     final offerPath = origin.lat != null && origin.lng != null
         ? '/offers?lat=${origin.lat}&lng=${origin.lng}'
         : '/offers';
+    final routes = ref.watch(catalogProvider(offerPath));
+    final readOnly = routes.hasError || (routes.valueOrNull?.stale ?? false);
     final pointsSnap = ref.watch(catalogProvider('/collection-points'));
     final sheltersSnap = ref.watch(catalogProvider('/shelters'));
     final points = pointsSnap.valueOrNull?.items ?? const <Json>[];
     final shelters = sheltersSnap.valueOrNull?.items ?? const <Json>[];
 
-    final pins = <_MapPin>[];
-    final pointById = <String, _MapPin>{};
-    final shelterById = <String, _MapPin>{};
-
-    for (final p in points) {
-      final lat = toDouble(p['lat']);
-      final lng = toDouble(p['lng']);
-      if (lat != null && lng != null) {
-        final pin = _MapPin(
-          id: 'pt:${p['pointId']}',
-          title: (p['name'] ?? p['pointId']).toString(),
-          subtitle: (p['address'] ?? '').toString(),
-          isPoint: true,
-          lat: lat,
-          lng: lng,
-        );
-        pins.add(pin);
-        pointById[p['pointId'].toString()] = pin;
-      }
-    }
-    for (final sh in shelters) {
-      final lat = toDouble(sh['lat']);
-      final lng = toDouble(sh['lng']);
-      if (lat != null && lng != null) {
-        final pin = _MapPin(
-          id: 'sh:${sh['shelterId']}',
-          title: (sh['name'] ?? sh['shelterId']).toString(),
-          subtitle: (sh['address'] ?? '').toString(),
-          isPoint: false,
-          lat: lat,
-          lng: lng,
-        );
-        pins.add(pin);
-        shelterById[sh['shelterId'].toString()] = pin;
-      }
-    }
-
+    final dashboard = ref.watch(resourceProvider('/dashboard'));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        PageHeading(
-          eyebrow: s.volunteerWorkspace,
-          title: s.networkMap,
-          subtitle: s.networkMapSub,
+        Text(
+          s.hi ? 'मार्ग और दूरी' : s.networkMap,
+          style: Theme.of(context).textTheme.headlineMedium,
         ),
-        const SizedBox(height: 16),
-        Wrap(
-          spacing: 12,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(
-              '${s.referenceOrigin}:',
-              style: TextStyle(color: mutedColor(context)),
-            ),
-            DropdownButton<String>(
-              value: refId,
-              items: [
-                for (final r in _referencePoints)
-                  DropdownMenuItem(value: r.id, child: Text(r.label)),
-              ],
-              onChanged: (v) => setState(() => refId = v ?? 'none'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 6),
         CatalogView(
+          filters: Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                '${s.referenceOrigin}:',
+                style: TextStyle(color: mutedColor(context)),
+              ),
+              DropdownButton<String>(
+                style: Theme.of(context).textTheme.titleSmall,
+                underline: const SizedBox.shrink(),
+                value: refId,
+                items: [
+                  for (final r in _referencePoints)
+                    DropdownMenuItem(
+                      value: r.id,
+                      child: Text(
+                        r.id == 'none'
+                            ? s.t(r.label, 'केवल मार्ग की दूरी')
+                            : r.label,
+                      ),
+                    ),
+                ],
+                onChanged: (v) => setState(() => refId = v ?? 'none'),
+              ),
+            ],
+          ),
+          onRefresh: () {
+            ref.invalidate(catalogProvider('/collection-points'));
+            ref.invalidate(catalogProvider('/shelters'));
+            ref.invalidate(resourceProvider('/dashboard'));
+          },
           path: offerPath,
           builder: (context, offers) {
-            final edges = <_RouteEdge>[];
-            for (final o in offers) {
-              final p = o['point'] is Json ? o['point'] as Json : const {};
-              final sh = o['shelter'] is Json ? o['shelter'] as Json : const {};
-              final from =
-                  pointById[p['pointId']?.toString()] ??
-                  (toDouble(p['lat']) != null && toDouble(p['lng']) != null
-                      ? _MapPin(
-                          id: 'pt:${p['pointId']}',
-                          title: (p['name'] ?? '').toString(),
-                          subtitle: (p['address'] ?? '').toString(),
-                          isPoint: true,
-                          lat: toDouble(p['lat'])!,
-                          lng: toDouble(p['lng'])!,
-                        )
-                      : null);
-              final to =
-                  shelterById[sh['shelterId']?.toString()] ??
-                  (toDouble(sh['lat']) != null && toDouble(sh['lng']) != null
-                      ? _MapPin(
-                          id: 'sh:${sh['shelterId']}',
-                          title: (sh['name'] ?? '').toString(),
-                          subtitle: (sh['address'] ?? '').toString(),
-                          isPoint: false,
-                          lat: toDouble(sh['lat'])!,
-                          lng: toDouble(sh['lng'])!,
-                        )
-                      : null);
-              if (from != null && !pins.any((x) => x.id == from.id)) {
-                pins.add(from);
-              }
-              if (to != null && !pins.any((x) => x.id == to.id)) {
-                pins.add(to);
-              }
-              if (from != null && to != null) {
-                final leg =
-                    toDouble(o['routeDistanceKm']) ??
-                    haversineKm(from.lat, from.lng, to.lat, to.lng);
-                edges.add(_RouteEdge(from, to, leg));
-              }
-            }
-
+            final data = _NetworkData.build(
+              points,
+              shelters,
+              offers,
+              dashboard.valueOrNull?.data ?? const {},
+              coordinator: false,
+            );
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (pins.isEmpty)
-                  StatePanel(
-                    icon: Icons.map_outlined,
-                    title: s.t(
-                      'Coordinates unavailable — list-first mode active',
-                      'निर्देशांक उपलब्ध नहीं — सूची दृश्य सक्रिय',
-                    ),
-                    text: s.t(
-                      'Points and shelters without coordinates still support external map search by address below.',
-                      'निर्देशांक के बिना भी पते से बाहरी मानचित्र खोज नीचे उपलब्ध है।',
-                    ),
-                  )
-                else
+                if (data.pins.isNotEmpty) ...[
                   _NetworkCanvasCard(
-                    pins: pins,
-                    edges: edges,
-                    origin: origin.lat != null && origin.lng != null
-                        ? origin
-                        : null,
-                    selectedId: selectedId,
-                    onSelect: (id) => setState(() => selectedId = id),
+                    data: data,
+                    readOnly:
+                        readOnly ||
+                        pointsSnap.hasError ||
+                        sheltersSnap.hasError ||
+                        dashboard.hasError ||
+                        (pointsSnap.valueOrNull?.stale ?? false) ||
+                        (sheltersSnap.valueOrNull?.stale ?? false) ||
+                        (dashboard.valueOrNull?.stale ?? false),
+                    coordinator: false,
                   ),
-                const SizedBox(height: 16),
+                  const SizedBox(height: 16),
+                ],
                 Text(
-                  s.t(
-                    'Active offer routes & proximity',
-                    'सक्रिय ऑफ़र मार्ग और दूरी',
-                  ),
+                  s.t('Active routes', 'सक्रिय मार्ग'),
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
+                if (data.pins.every((p) => p.lat == null || p.lng == null) &&
+                    offers.isNotEmpty)
+                  Text(
+                    s.t(
+                      'Addresses only · No map coordinates',
+                      'केवल पते उपलब्ध हैं',
+                    ),
+                    style: TextStyle(color: mutedColor(context), fontSize: 13),
+                  ),
                 const SizedBox(height: 8),
                 if (offers.isEmpty)
-                  StatePanel(
-                    icon: Icons.inventory_2_outlined,
-                    title: s.t('No active routes', 'कोई सक्रिय मार्ग नहीं'),
-                    text: s.t(
-                      'Check collection points and shelters below.',
-                      'नीचे संग्रह केंद्र और आश्रय देखें।',
-                    ),
+                  Text(
+                    s.t('No active routes', 'कोई सक्रिय मार्ग नहीं'),
+                    style: TextStyle(color: mutedColor(context)),
                   ),
-                for (final o in offers) _OfferProximityTile(offer: o),
+                for (final o in offers)
+                  _OfferProximityTile(offer: o, readOnly: readOnly),
                 const SizedBox(height: 16),
                 Text(
                   s.t(
@@ -242,6 +329,7 @@ class _VolunteerMapPageState extends ConsumerState<VolunteerMapPage> {
                     isPoint: true,
                     lat: toDouble(p['lat']),
                     lng: toDouble(p['lng']),
+                    readOnly: readOnly,
                     refOrigin: origin,
                   ),
                 for (final sh in shelters)
@@ -252,6 +340,7 @@ class _VolunteerMapPageState extends ConsumerState<VolunteerMapPage> {
                     isPoint: false,
                     lat: toDouble(sh['lat']),
                     lng: toDouble(sh['lng']),
+                    readOnly: readOnly,
                     refOrigin: origin,
                   ),
               ],
@@ -263,85 +352,619 @@ class _VolunteerMapPageState extends ConsumerState<VolunteerMapPage> {
   }
 }
 
-class _NetworkCanvasCard extends ConsumerWidget {
-  final List<_MapPin> pins;
-  final List<_RouteEdge> edges;
-  final _ReferencePoint? origin;
-  final String? selectedId;
-  final ValueChanged<String> onSelect;
+/// Shared schematic network for coordinator operations.
+class CoordinatorMap extends ConsumerWidget {
+  const CoordinatorMap({super.key});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final points = ref.watch(catalogProvider('/collection-points'));
+    final shelters = ref.watch(catalogProvider('/shelters'));
+    final dashboard = ref.watch(resourceProvider('/dashboard'));
+    final s = ref.watch(preferencesProvider).strings;
+    final data = _NetworkData.build(
+      points.valueOrNull?.items ?? const [],
+      shelters.valueOrNull?.items ?? const [],
+      const [],
+      dashboard.valueOrNull?.data ?? const {},
+      coordinator: true,
+    );
+    final offline =
+        [points, shelters, dashboard].any((r) => r.hasError) ||
+        (points.valueOrNull?.stale ?? false) ||
+        (shelters.valueOrNull?.stale ?? false) ||
+        (dashboard.valueOrNull?.stale ?? false);
+    return _NetworkCanvasCard(
+      coordinator: true,
+      data: data,
+      readOnly: offline,
+      loading: [points, shelters, dashboard].any((r) => r.isLoading),
+      onRefresh: () {
+        ref.invalidate(catalogProvider('/collection-points'));
+        ref.invalidate(catalogProvider('/shelters'));
+        ref.invalidate(resourceProvider('/dashboard'));
+      },
+      title: s.t('Relief network', 'राहत नेटवर्क'),
+    );
+  }
+}
+
+class _NetworkCanvasCard extends ConsumerStatefulWidget {
+  final _NetworkData data;
+  final bool coordinator, readOnly, loading;
+  final VoidCallback? onRefresh;
+  final String? title;
+
   const _NetworkCanvasCard({
-    required this.pins,
-    required this.edges,
-    required this.origin,
-    required this.selectedId,
-    required this.onSelect,
+    required this.data,
+    required this.coordinator,
+    required this.readOnly,
+    this.loading = false,
+    this.onRefresh,
+    this.title,
   });
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_NetworkCanvasCard> createState() => _NetworkCanvasCardState();
+}
+
+class _NetworkCanvasCardState extends ConsumerState<_NetworkCanvasCard> {
+  final TransformationController _transform = TransformationController();
+  String? _selectedId;
+
+  @override
+  void dispose() {
+    _transform.dispose();
+    super.dispose();
+  }
+
+  void _zoom(double factor) {
+    final scale = (_transform.value.getMaxScaleOnAxis() * factor).clamp(
+      1.0,
+      3.0,
+    );
+    _transform.value = Matrix4.identity()..scaleByDouble(scale, scale, 1, 1);
+  }
+
+  void _select(_MapPin pin) {
+    setState(() => _selectedId = pin.id);
+    final s = ref.read(preferencesProvider).strings;
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      backgroundColor: ivory,
+      builder: (context) {
+        return Theme(
+          data: warmTheme(),
+          child: Builder(
+            builder: (context) => SafeArea(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        ReliefArt(
+                          pin.isPoint ? ReliefIcon.hub : ReliefIcon.shelter,
+                          size: 64,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                pin.title,
+                                style: Theme.of(context).textTheme.titleLarge,
+                              ),
+                              if (pin.subtitle.isNotEmpty) Text(pin.subtitle),
+                              if (pin.quantity != null)
+                                Text(
+                                  _quantityLabel(pin, s),
+                                  style: Theme.of(
+                                    context,
+                                  ).textTheme.titleMedium,
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (pin.urgent)
+                      Text(
+                        s.t('High need', 'अत्यधिक आवश्यकता'),
+                        style: const TextStyle(
+                          color: Color(0xffa33f23),
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    const SizedBox(height: 12),
+                    if (!widget.readOnly)
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.directions_outlined),
+                        label: Text(s.openInMaps),
+                        onPressed: () => openExternalMaps(
+                          destLat: pin.lat,
+                          destLng: pin.lng,
+                          query: '${pin.title} ${pin.subtitle}',
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    ).whenComplete(() {
+      if (mounted) setState(() => _selectedId = null);
+    });
+  }
+
+  String _quantityLabel(_MapPin pin, AppStrings s) {
+    if (pin.quantity == null) {
+      return pin.isPoint ? s.t('Pickup', 'पिकअप') : s.t('Shelter', 'आश्रय');
+    }
+    return pin.isPoint
+        ? '${pin.quantity} ${widget.coordinator ? s.t('available', 'उपलब्ध') : s.t('offered', 'प्रस्तावित')}'
+        : '${pin.quantity} ${s.t('needed', 'ज़रूरत')}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final s = ref.watch(preferencesProvider).strings;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
+    final pins = widget.data.pins;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(18),
+      child: Container(
+        color: midnight,
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Wrap(
-              spacing: 16,
-              runSpacing: 8,
-              children: [
-                _LegendDot(
-                  color: const Color(0xFFD97706),
-                  label: s.t('Collection point', 'संग्रह केंद्र'),
-                ),
-                _LegendDot(
-                  color: primaryAccent(context),
-                  label: s.t('Open shelter', 'खुला आश्रय'),
-                ),
-                if (origin != null)
-                  _LegendDot(color: Colors.blueAccent, label: origin!.label),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Container(
-              height: 240,
-              decoration: BoxDecoration(
-                color: isDarkTheme(context)
-                    ? const Color(0xFF13221C)
-                    : const Color(0xFFF3F6F4),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: borderColor(context)),
-              ),
-              child: CustomPaint(
-                size: Size.infinite,
-                painter: _NetworkCanvasPainter(
-                  pins: pins,
-                  edges: edges,
-                  origin: origin,
-                  selectedId: selectedId,
-                  dark: isDarkTheme(context),
-                  shelterColor: primaryAccent(context),
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final pin in pins)
-                  ChoiceChip(
-                    selected: selectedId == pin.id,
-                    label: Text(pin.title),
-                    onSelected: (_) => onSelect(pin.id),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 10, 6),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          widget.title ?? s.t('Relief network', 'राहत नेटवर्क'),
+                          style: const TextStyle(
+                            color: ivory,
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        Text(
+                          s.t(
+                            'Schematic routes · No live GPS',
+                            'सांकेतिक मार्ग · लाइव GPS नहीं',
+                          ),
+                          style: const TextStyle(color: iceGlow, fontSize: 11),
+                        ),
+                      ],
+                    ),
                   ),
-              ],
+                  if (widget.onRefresh != null)
+                    IconButton(
+                      tooltip: s.t('Refresh network', 'नेटवर्क ताज़ा करें'),
+                      onPressed: widget.onRefresh,
+                      color: ivory,
+                      icon: const Icon(Icons.refresh),
+                    ),
+                ],
+              ),
+            ),
+            if (widget.readOnly)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 4,
+                ),
+                child: Text(
+                  s.t(
+                    'Network data may be out of date',
+                    'नेटवर्क डेटा पुराना हो सकता है',
+                  ),
+                  style: const TextStyle(color: amberGlow, fontSize: 12),
+                ),
+              ),
+            SizedBox(
+              height: widget.coordinator
+                  ? 430
+                  : (MediaQuery.sizeOf(context).height * .60).clamp(440, 630),
+              child: LayoutBuilder(
+                builder: (context, box) {
+                  final view = Size(box.maxWidth, box.maxHeight);
+                  final size = Size(
+                    math.max(260.0, view.width),
+                    pins.length > 3
+                        ? math.max(view.height, pins.length * 132.0 + 40)
+                        : view.height,
+                  );
+                  final hubs = pins.where((p) => p.isPoint).toList();
+                  final shelters = pins.where((p) => !p.isPoint).toList();
+                  final locations = <String, Offset>{};
+                  for (final (i, p) in hubs.indexed) {
+                    locations[p.id] = Offset(
+                      size.width * .21,
+                      size.height *
+                          (.25 + .49 * i / math.max(1, hubs.length - 1)),
+                    );
+                  }
+                  for (final (i, p) in shelters.indexed) {
+                    locations[p.id] = Offset(
+                      size.width * (i.isEven ? .76 : .66),
+                      size.height *
+                          (.45 + .42 * i / math.max(1, shelters.length - 1)),
+                    );
+                  }
+                  if (pins.length > 3) {
+                    final ordered = [...hubs, ...shelters];
+                    for (final (i, pin) in ordered.indexed) {
+                      locations[pin.id] = Offset(
+                        size.width *
+                            (pin.isPoint
+                                ? .23
+                                : i.isEven
+                                ? .72
+                                : .55),
+                        100 + i * 132.0,
+                      );
+                    }
+                  }
+                  return Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      InteractiveViewer(
+                        transformationController: _transform,
+                        constrained: false,
+                        minScale: 1,
+                        maxScale: 3,
+                        child: SizedBox.fromSize(
+                          size: size,
+                          child: Stack(
+                            children: [
+                              Positioned.fill(
+                                child: Image.asset(
+                                  'assets/night/map.png',
+                                  fit: BoxFit.cover,
+                                  excludeFromSemantics: true,
+                                ),
+                              ),
+                              Positioned.fill(
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: midnight.withValues(alpha: .50),
+                                  ),
+                                ),
+                              ),
+                              Positioned.fill(
+                                child: TweenAnimationBuilder<double>(
+                                  key: ValueKey(
+                                    widget.data.edges
+                                        .map(
+                                          (e) =>
+                                              '${e.from}:${e.to}:${e.quantity}:${e.active}',
+                                        )
+                                        .join(';'),
+                                  ),
+                                  duration: reliefMotion(context, 650),
+                                  tween: Tween(begin: 0, end: 1),
+                                  curve: Curves.easeOutCubic,
+                                  builder: (context, progress, child) =>
+                                      CustomPaint(
+                                        painter: _NetworkRoutes(
+                                          widget.data.edges,
+                                          locations,
+                                          _selectedId,
+                                          progress,
+                                        ),
+                                      ),
+                                ),
+                              ),
+                              for (final source
+                                  in widget.data.edges
+                                      .where(
+                                        (edge) =>
+                                            edge.inTransit &&
+                                            locations.containsKey(edge.from) &&
+                                            locations.containsKey(edge.to),
+                                      )
+                                      .map((edge) => edge.from)
+                                      .toSet())
+                                Positioned(
+                                  left:
+                                      locations[source]!.dx +
+                                      size.width * .14 -
+                                      23,
+                                  top:
+                                      locations[source]!.dy +
+                                      (pins.length > 3
+                                          ? 58
+                                          : size.height * .20) -
+                                      24,
+                                  child: Tooltip(
+                                    message: s.t(
+                                      'In-transit cargo on assigned routes',
+                                      'निर्धारित मार्गों पर परिवहन में सामग्री',
+                                    ),
+                                    child: Column(
+                                      children: [
+                                        const ReliefArt(
+                                          ReliefIcon.van,
+                                          size: 46,
+                                        ),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: midnight,
+                                            borderRadius: BorderRadius.circular(
+                                              6,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            '${widget.data.edges.where((e) => e.from == source && e.inTransit).fold<int>(0, (sum, e) => sum + e.quantity)} ${s.t('units', 'इकाइयाँ')}',
+                                            style: const TextStyle(
+                                              fontSize: 10,
+                                              color: iceGlow,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              for (final pin in pins)
+                                _marker(pin, locations[pin.id]!, size, s),
+                            ],
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        right: 8,
+                        top: 8,
+                        child: Column(
+                          children: [
+                            _MapTool(
+                              tooltip: s.t('Zoom in', 'बड़ा करें'),
+                              icon: Icons.add,
+                              onPressed: () => _zoom(1.25),
+                            ),
+                            const SizedBox(height: 4),
+                            _MapTool(
+                              tooltip: s.t('Zoom out', 'छोटा करें'),
+                              icon: Icons.remove,
+                              onPressed: () => _zoom(.8),
+                            ),
+                            const SizedBox(height: 4),
+                            _MapTool(
+                              tooltip: s.t('Reset map', 'मानचित्र रीसेट करें'),
+                              icon: Icons.center_focus_strong,
+                              onPressed: () =>
+                                  _transform.value = Matrix4.identity(),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (pins.isEmpty)
+                        Center(
+                          child: Container(
+                            margin: const EdgeInsets.all(32),
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: midnight,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              widget.loading
+                                  ? s.t(
+                                      'Loading network…',
+                                      'नेटवर्क लोड हो रहा है…',
+                                    )
+                                  : s.t(
+                                      'No network locations available',
+                                      'नेटवर्क स्थान उपलब्ध नहीं हैं',
+                                    ),
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(color: ivory),
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 9, 14, 12),
+              child: Wrap(
+                spacing: 14,
+                runSpacing: 6,
+                children: [
+                  _LegendDot(
+                    color: amberGlow,
+                    label: s.t('Collection point', 'संग्रह केंद्र'),
+                  ),
+                  _LegendDot(
+                    color: mintGlow,
+                    label: s.t('Open shelter', 'खुला आश्रय'),
+                  ),
+                  _LegendDot(
+                    color: const Color(0xffff947f),
+                    label: s.t('High need', 'अत्यधिक आवश्यकता'),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
       ),
     );
   }
+
+  Widget _marker(_MapPin pin, Offset anchor, Size size, AppStrings s) {
+    final selected = pin.id == _selectedId;
+    final width = math.min(size.width * .47, 144.0);
+    final iconLeft = anchor.dx - 30;
+    final labelLeft =
+        (anchor.dx +
+                (pin.isPoint
+                    ? 10
+                    : anchor.dy > size.height * .7
+                    ? 8
+                    : -width + 20))
+            .clamp(4.0, size.width - width - 4);
+    final left = math.min(iconLeft, labelLeft);
+    final right = math.max(iconLeft + 60, labelLeft + width);
+    return Positioned(
+      left: left,
+      top: anchor.dy - 94,
+      width: right - left,
+      height: 124,
+      child: Semantics(
+        button: true,
+        label: '${pin.title}, ${_quantityLabel(pin, s)}',
+        child: GestureDetector(
+          onTap: () => _select(pin),
+          child: Stack(
+            children: [
+              Positioned(
+                left: labelLeft - left,
+                top: 0,
+                child: Container(
+                  width: width,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: midnight.withValues(alpha: .96),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: pin.color.withValues(alpha: selected ? 1 : .65),
+                      width: selected ? 2 : 1,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: pin.color.withValues(alpha: .12),
+                        blurRadius: 12,
+                      ),
+                    ],
+                  ),
+                  child: MediaQuery.withClampedTextScaling(
+                    maxScaleFactor: 1.0,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          pin.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: ivory,
+                            fontSize: 12,
+                            height: 1.1,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          _quantityLabel(pin, s),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: pin.color,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                left: iconLeft - left,
+                top: 64,
+                width: 60,
+                height: 60,
+                child: Container(
+                  decoration: BoxDecoration(
+                    boxShadow: [
+                      BoxShadow(
+                        color: pin.color.withValues(alpha: .24),
+                        blurRadius: 22,
+                        spreadRadius: 2,
+                      ),
+                    ],
+                    shape: BoxShape.circle,
+                  ),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (pin.urgent)
+                        TweenAnimationBuilder<double>(
+                          key: ValueKey(pin.quantity),
+                          duration: reliefMotion(context, 1200),
+                          tween: Tween(begin: 0, end: 1),
+                          builder: (context, t, _) => Transform.scale(
+                            scale: 1 + .20 * math.sin(t * math.pi),
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: pin.color.withValues(alpha: .74),
+                                  width: 1.5,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ReliefArt(
+                        pin.isPoint ? ReliefIcon.hub : ReliefIcon.shelter,
+                        size: 60,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MapTool extends StatelessWidget {
+  const _MapTool({
+    required this.tooltip,
+    required this.icon,
+    required this.onPressed,
+  });
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback onPressed;
+  @override
+  Widget build(BuildContext context) => Material(
+    color: midnight.withValues(alpha: .9),
+    borderRadius: BorderRadius.circular(9),
+    child: IconButton(
+      tooltip: tooltip,
+      onPressed: onPressed,
+      color: ivory,
+      icon: Icon(icon, size: 20),
+    ),
+  );
 }
 
 class _LegendDot extends StatelessWidget {
@@ -353,150 +976,87 @@ class _LegendDot extends StatelessWidget {
     mainAxisSize: MainAxisSize.min,
     children: [
       Container(
-        width: 10,
-        height: 10,
+        width: 8,
+        height: 8,
         decoration: BoxDecoration(color: color, shape: BoxShape.circle),
       ),
-      const SizedBox(width: 6),
-      Text(label, style: const TextStyle(fontSize: 12)),
+      const SizedBox(width: 5),
+      Text(label, style: const TextStyle(color: ivory, fontSize: 11)),
     ],
   );
 }
 
-class _NetworkCanvasPainter extends CustomPainter {
-  final List<_MapPin> pins;
+class _NetworkRoutes extends CustomPainter {
   final List<_RouteEdge> edges;
-  final _ReferencePoint? origin;
+  final Map<String, Offset> positions;
   final String? selectedId;
-  final bool dark;
-  final Color shelterColor;
-  const _NetworkCanvasPainter({
-    required this.pins,
-    required this.edges,
-    required this.origin,
-    required this.selectedId,
-    required this.dark,
-    required this.shelterColor,
-  });
+  final double progress;
+
+  _NetworkRoutes(this.edges, this.positions, this.selectedId, this.progress);
 
   @override
   void paint(Canvas canvas, Size size) {
-    final allLat = [
-      for (final p in pins) p.lat,
-      if (origin?.lat != null) origin!.lat!,
-    ];
-    final allLng = [
-      for (final p in pins) p.lng,
-      if (origin?.lng != null) origin!.lng!,
-    ];
-    if (allLat.isEmpty) return;
-
-    var minLat = allLat.reduce(math.min);
-    var maxLat = allLat.reduce(math.max);
-    var minLng = allLng.reduce(math.min);
-    var maxLng = allLng.reduce(math.max);
-    if ((maxLat - minLat).abs() < 0.002) {
-      minLat -= 0.005;
-      maxLat += 0.005;
-    }
-    if ((maxLng - minLng).abs() < 0.002) {
-      minLng -= 0.005;
-      maxLng += 0.005;
-    }
-    const pad = 28.0;
-    Offset project(double lat, double lng) {
-      final nx = (lng - minLng) / (maxLng - minLng);
-      final ny = 1 - (lat - minLat) / (maxLat - minLat);
-      return Offset(
-        pad + nx * (size.width - pad * 2),
-        pad + ny * (size.height - pad * 2),
+    for (final edge in edges) {
+      final from = positions[edge.from], to = positions[edge.to];
+      if (from == null || to == null) continue;
+      final highlighted =
+          selectedId == null ||
+          selectedId == edge.from ||
+          selectedId == edge.to;
+      final branch = Offset(
+        from.dx + size.width * .24,
+        from.dy + (positions.length > 3 ? 66 : size.height * .24),
       );
-    }
-
-    // Subtle metric grid.
-    final gridPaint = Paint()
-      ..color = (dark ? Colors.white : Colors.black).withValues(alpha: 0.07)
-      ..strokeWidth = 1;
-    for (var i = 1; i <= 3; i++) {
-      final y = size.height * i / 4;
-      final x = size.width * i / 4;
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), gridPaint);
-    }
-
-    // Route edges + straight-line km label.
-    final edgePaint = Paint()
-      ..color = shelterColor.withValues(alpha: 0.65)
-      ..strokeWidth = 2;
-    for (final e in edges) {
-      final p1 = project(e.from.lat, e.from.lng);
-      final p2 = project(e.to.lat, e.to.lng);
-      canvas.drawLine(p1, p2, edgePaint);
-      final mid = Offset((p1.dx + p2.dx) / 2, (p1.dy + p2.dy) / 2);
-      final tp = TextPainter(
-        text: TextSpan(
-          text: '${e.km.toStringAsFixed(1)} km',
-          style: TextStyle(
-            fontSize: 10,
-            fontWeight: FontWeight.w600,
-            color: dark ? const Color(0xFFDCE5DF) : const Color(0xFF1F302A),
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      tp.paint(canvas, mid - Offset(tp.width / 2, tp.height + 2));
-    }
-
-    if (origin?.lat != null && origin?.lng != null) {
-      final o = project(origin!.lat!, origin!.lng!);
-      canvas.drawCircle(o, 7, Paint()..color = Colors.blueAccent);
-    }
-
-    for (final pin in pins) {
-      final pos = project(pin.lat, pin.lng);
-      final selected = selectedId == pin.id;
-      final color = pin.isPoint ? const Color(0xFFD97706) : shelterColor;
-      if (selected) {
-        canvas.drawCircle(
-          pos,
-          14,
-          Paint()..color = color.withValues(alpha: 0.25),
+      final path = Path()
+        ..moveTo(from.dx, from.dy)
+        ..quadraticBezierTo(from.dx - 12, branch.dy - 26, branch.dx, branch.dy)
+        ..cubicTo(
+          branch.dx + 34,
+          branch.dy + 24,
+          to.dx - 45,
+          to.dy + 12,
+          to.dx,
+          to.dy,
         );
+      final color = edge.active ? amberGlow : mintGlow;
+      final line = Paint()
+        ..color = color.withValues(alpha: highlighted ? .92 : .26)
+        ..strokeWidth = highlighted ? 2.8 : 1.6
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round;
+      for (final metric in path.computeMetrics()) {
+        final length = metric.length * progress;
+        final visible = metric.extractPath(0, length);
+        canvas.drawPath(
+          visible,
+          Paint()
+            ..color = color.withValues(alpha: .20)
+            ..strokeWidth = 10
+            ..style = PaintingStyle.stroke
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
+        );
+        if (edge.active) {
+          canvas.drawPath(visible, line);
+        } else {
+          for (var start = 0.0; start < length; start += 10) {
+            canvas.drawPath(
+              metric.extractPath(start, math.min(start + 5, length)),
+              line,
+            );
+          }
+        }
       }
-      canvas.drawCircle(pos, 8, Paint()..color = color);
-      canvas.drawCircle(
-        pos,
-        8,
-        Paint()
-          ..color = Colors.white
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2,
-      );
-      final tp = TextPainter(
-        text: TextSpan(
-          text: pin.title.split('·').first.trim(),
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: selected ? FontWeight.bold : FontWeight.w500,
-            color: dark ? const Color(0xFFF4F5EF) : const Color(0xFF101C18),
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-        maxLines: 1,
-      )..layout(maxWidth: 140);
-      final dx = (pos.dx - tp.width / 2).clamp(4.0, size.width - tp.width - 4);
-      final dy = (pos.dy + 11).clamp(4.0, size.height - tp.height - 4);
-      tp.paint(canvas, Offset(dx, dy));
     }
   }
 
   @override
-  bool shouldRepaint(covariant _NetworkCanvasPainter old) => true;
+  bool shouldRepaint(covariant _NetworkRoutes old) => true;
 }
 
 class _OfferProximityTile extends ConsumerWidget {
   final Json offer;
-  const _OfferProximityTile({required this.offer});
+  final bool readOnly;
+  const _OfferProximityTile({required this.offer, required this.readOnly});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -516,50 +1076,93 @@ class _OfferProximityTile extends ConsumerWidget {
 
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 5),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              '${offer['quantity']} ${s.enumLabel(offer['itemType'])}${s.hi ? '' : 's'} · ${p['name'] ?? ''} → ${sh['name'] ?? ''}',
-              style: const TextStyle(fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              [
-                if (pickupKm != null)
-                  '${pickupKm.toStringAsFixed(1)} km ${s.t('to pickup', 'पिकअप तक')}',
-                if (routeKm != null)
-                  '${routeKm.toStringAsFixed(1)} km ${s.routeLeg}',
-                '${s.enumLabel(offer['urgency'])} ${s.t('urgency', 'प्राथमिकता')}',
-              ].join(' · '),
-              style: TextStyle(color: mutedColor(context)),
-            ),
-            const SizedBox(height: 8),
             Wrap(
-              spacing: 8,
-              runSpacing: 8,
+              spacing: 10,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                OutlinedButton.icon(
-                  onPressed: () => openExternalMaps(
-                    originLat: pLat,
-                    originLng: pLng,
-                    destLat: sLat,
-                    destLng: sLng,
-                    query: '${sh['name'] ?? ''} ${sh['address'] ?? ''}',
+                Text(
+                  "${offer['quantity']} ${s.enumLabel(offer['itemType'])}${s.hi ? '' : 's'}",
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
                   ),
-                  icon: const Icon(Icons.directions_outlined, size: 18),
-                  label: Text(s.directions),
                 ),
-                FilledButton(
-                  onPressed: () => context.go(
-                    '/volunteer/offer/${Uri.encodeComponent(offer['bundleId'].toString())}?shelterId=${Uri.encodeQueryComponent(sh['shelterId'].toString())}',
-                    extra: offer,
+                Text(
+                  "${s.enumLabel(offer['urgency'])} ${s.t('urgency', 'प्राथमिकता')}",
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: primaryAccent(context),
                   ),
-                  child: Text(s.viewMission),
                 ),
               ],
             ),
+            const SizedBox(height: 6),
+            for (final pickup in [true, false])
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  children: [
+                    Icon(
+                      pickup ? Icons.trip_origin : Icons.location_on_outlined,
+                      size: 17,
+                      color: pickup
+                          ? const Color(0xffdb882d)
+                          : primaryAccent(context),
+                    ),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Text(
+                        (pickup ? p['name'] : sh['name'])?.toString() ?? '–',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            if (pickupKm != null || routeKm != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6, left: 26),
+                child: Text(
+                  [
+                    if (pickupKm != null)
+                      "${pickupKm.toStringAsFixed(1)} km ${s.t('to pickup', 'पिकअप तक')}",
+                    if (routeKm != null)
+                      "${routeKm.toStringAsFixed(1)} km ${s.routeLeg}",
+                  ].join(' · '),
+                  style: TextStyle(color: mutedColor(context), fontSize: 13),
+                ),
+              ),
+            if (!readOnly) ...[
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: () => openExternalMaps(
+                      originLat: pLat,
+                      originLng: pLng,
+                      destLat: sLat,
+                      destLng: sLng,
+                      query: '${sh['name'] ?? ''} ${sh['address'] ?? ''}',
+                    ),
+                    icon: const Icon(Icons.directions_outlined, size: 18),
+                    label: Text(s.directions),
+                  ),
+                  FilledButton(
+                    onPressed: () => context.go(
+                      '/volunteer/offer/${Uri.encodeComponent(offer['bundleId'].toString())}?shelterId=${Uri.encodeQueryComponent(sh['shelterId'].toString())}',
+                      extra: offer,
+                    ),
+                    child: Text(s.viewMission),
+                  ),
+                ],
+              ),
+            ],
           ],
         ),
       ),
@@ -569,6 +1172,7 @@ class _OfferProximityTile extends ConsumerWidget {
 
 class _DirectoryLocationTile extends ConsumerWidget {
   final String title, subtitle, kindLabel;
+  final bool readOnly;
   final bool isPoint;
   final double? lat, lng;
   final _ReferencePoint refOrigin;
@@ -579,6 +1183,7 @@ class _DirectoryLocationTile extends ConsumerWidget {
     required this.isPoint,
     required this.lat,
     required this.lng,
+    required this.readOnly,
     required this.refOrigin,
   });
 
@@ -602,15 +1207,17 @@ class _DirectoryLocationTile extends ConsumerWidget {
         subtitle: Text(
           '$subtitle${km == null ? '' : ' · ${km.toStringAsFixed(1)} km'}',
         ),
-        trailing: IconButton(
-          tooltip: s.openInMaps,
-          icon: const Icon(Icons.open_in_new),
-          onPressed: () => openExternalMaps(
-            destLat: lat,
-            destLng: lng,
-            query: '$title $subtitle',
-          ),
-        ),
+        trailing: readOnly
+            ? null
+            : IconButton(
+                tooltip: s.openInMaps,
+                icon: const Icon(Icons.open_in_new),
+                onPressed: () => openExternalMaps(
+                  destLat: lat,
+                  destLng: lng,
+                  query: '$title $subtitle',
+                ),
+              ),
       ),
     );
   }

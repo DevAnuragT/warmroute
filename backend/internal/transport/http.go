@@ -14,6 +14,7 @@ import (
 
 	"github.com/aws/aws-lambda-go/events"
 
+	"warmroute/backend/internal/access"
 	"warmroute/backend/internal/auth"
 	"warmroute/backend/internal/browse"
 	"warmroute/backend/internal/domain"
@@ -38,6 +39,7 @@ type CustodyTransitions interface {
 
 type API struct {
 	Membership   auth.Membership
+	Access       access.Service
 	Reservations service.Reservations
 	Browse       browse.Reads
 	Catalog      CatalogWriter
@@ -66,6 +68,23 @@ func (a API) Handle(ctx context.Context, req events.APIGatewayV2HTTPRequest) (ou
 	if authorizer := req.RequestContext.Authorizer; authorizer != nil && authorizer.JWT != nil {
 		claims = authorizer.JWT.Claims
 	}
+	if req.RouteKey == "POST /v1/access-requests" || req.RouteKey == "POST /v1/access-requests/shelter-manager" {
+		var input struct{}
+		if !decodeBody(req, &input) {
+			return invalidBody(id), nil
+		}
+		var value access.Status
+		var err error
+		if req.RouteKey == "POST /v1/access-requests/shelter-manager" {
+			value, err = a.Access.SubmitPromotion(ctx, claims)
+		} else {
+			value, err = a.Access.Submit(ctx, claims)
+		}
+		if err != nil {
+			return failure(id, err), nil
+		}
+		return jsonResponse(200, value), nil
+	}
 	actor, err := a.Membership.Resolve(ctx, claims)
 	if err != nil {
 		return failure(id, err), nil
@@ -73,6 +92,18 @@ func (a API) Handle(ctx context.Context, req events.APIGatewayV2HTTPRequest) (ou
 	scope, role = actor.Scope, actor.User.Role
 	var result domain.IdempotencyResult
 	switch req.RouteKey {
+	case "GET /v1/access-requests":
+		value, err := a.Access.List(ctx, actor)
+		if err != nil {
+			return failure(id, err), nil
+		}
+		return jsonResponse(200, value), nil
+	case "POST /v1/access-requests/{sub}/decision":
+		var input access.Decision
+		if !decodeBody(req, &input) {
+			return invalidBody(id), nil
+		}
+		result, err = a.Access.Decide(ctx, actor, req.PathParameters["sub"], input, requestKey(req.Headers), id)
 	case "GET /v1/me":
 		return jsonResponse(200, auth.ProfileFor(actor)), nil
 	case "POST /v1/missions/claim":

@@ -75,7 +75,14 @@ func (s Reservations) execute(ctx context.Context, actor domain.Actor, action, r
 			if attempt == attempts {
 				return failure(correlationID, repository.ErrContention)
 			}
-			tx.writes = append(tx.writes, check(userKey, actor.User.Version))
+			if action == "CLAIM" {
+				guard, err := repository.AdvanceMissionGuard(ctx, s.Store, actor.Scope, actor.User.UserID)
+				if err != nil {
+					return failure(correlationID, err)
+				}
+				tx.writes = append(tx.writes, guard)
+			}
+			tx.writes = append(tx.writes, repository.Write{Key: userKey, Action: repository.Check, Version: actor.User.Version, GuardRole: actor.User.Role})
 			var result domain.IdempotencyResult
 			result, err = tx.commit(ctx, action, correlationID, resultKey, hash)
 			if err == nil {

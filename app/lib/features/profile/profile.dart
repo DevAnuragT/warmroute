@@ -26,33 +26,109 @@ class ProfilePage extends ConsumerWidget {
         const SizedBox(height: 20),
         Card(
           child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            padding: const EdgeInsets.all(16),
+            child: Row(
               children: [
                 const CircleAvatar(
-                  radius: 26,
+                  radius: 19,
                   backgroundColor: orange,
                   child: Icon(Icons.person_outline, color: forest),
                 ),
-                const SizedBox(height: 12),
-                Text(
-                  p['name'].toString(),
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                StatusChip(s.enumLabel(p['role']).replaceAll('_', ' ')),
-                Text('${s.t('Organization', 'संगठन')} · ${p['orgId']}'),
-                Text(
-                  '${s.t('Workspace', 'कार्यक्षेत्र')} · ${p['workspaceId']}',
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        p['name'].toString(),
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      Text(
+                        s.enumLabel(p['role']).replaceAll('_', ' '),
+                        style: TextStyle(
+                          color: primaryAccent(context),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      if (p['orgId'] != null && p['workspaceId'] != null)
+                        Text(
+                          "${p['orgId']} / ${p['workspaceId']}",
+                          style: TextStyle(color: mutedColor(context)),
+                        ),
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
         ),
+        if (session.role == 'VOLUNTEER') ...[
+          const SizedBox(height: 16),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    s.t('Shelter manager role', 'आश्रय प्रबंधक की भूमिका'),
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(switch (session.shelterManagerRequestStatus) {
+                    'PENDING' => s.t(
+                      'Shelter manager request pending. You can continue volunteering while a coordinator reviews it.',
+                      'आश्रय प्रबंधक का अनुरोध लंबित है। समन्वयक की समीक्षा के दौरान आप स्वयंसेवा जारी रख सकते हैं।',
+                    ),
+                    'DENIED' => s.t(
+                      'Shelter manager request declined. Your volunteer access remains active.',
+                      'आश्रय प्रबंधक का अनुरोध अस्वीकार कर दिया गया है। आपकी स्वयंसेवक पहुंच सक्रिय है।',
+                    ),
+                    'APPROVED' => s.t(
+                      'Shelter manager request approved. Refresh your role to update access.',
+                      'आश्रय प्रबंधक का अनुरोध स्वीकृत है। पहुंच अपडेट करने के लिए अपनी भूमिका रीफ़्रेश करें।',
+                    ),
+                    _ => s.t(
+                      'Request shelter manager access if you manage a shelter. A coordinator must approve and assign your shelter.',
+                      'यदि आप किसी आश्रय का प्रबंधन करते हैं, तो आश्रय प्रबंधक की अनुमति माँगें। समन्वयक को स्वीकृति देकर आश्रय आवंटित करना होगा।',
+                    ),
+                  }),
+                  if (session.shelterManagerRequestError case final error?) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      error,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  if (session.shelterManagerRequestStatus == null)
+                    FilledButton(
+                      onPressed: session.busy
+                          ? null
+                          : session.requestShelterManagerRole,
+                      child: Text(
+                        s.t(
+                          'Request shelter manager role',
+                          'आश्रय प्रबंधक की भूमिका का अनुरोध करें',
+                        ),
+                      ),
+                    ),
+                  OutlinedButton.icon(
+                    onPressed: session.busy ? null : session.refreshRole,
+                    icon: const Icon(Icons.refresh),
+                    label: Text(s.t('Refresh role', 'भूमिका रीफ़्रेश करें')),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
         const SizedBox(height: 16),
         Text(
           s.preferences,
-          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 8),
         Card(
@@ -68,6 +144,7 @@ class ProfilePage extends ConsumerWidget {
                     Text(s.languageLabel),
                     const SizedBox(height: 8),
                     SegmentedButton<AppLanguage>(
+                      showSelectedIcon: false,
                       segments: const [
                         ButtonSegment(
                           value: AppLanguage.en,
@@ -89,6 +166,7 @@ class ProfilePage extends ConsumerWidget {
                     Text(s.appearanceLabel),
                     const SizedBox(height: 8),
                     SegmentedButton<ThemeMode>(
+                      showSelectedIcon: false,
                       segments: [
                         ButtonSegment(
                           value: ThemeMode.light,
@@ -112,7 +190,7 @@ class ProfilePage extends ConsumerWidget {
         const SizedBox(height: 16),
         Text(
           s.pendingRequests,
-          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
         ),
         ref
             .watch(pendingListProvider)

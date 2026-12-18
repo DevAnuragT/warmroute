@@ -25,6 +25,14 @@ WARMROUTE_DYNAMODB_LOCAL_PORT=18821 go test -race -count=1 -v ./tests
 
 The suite creates and removes uniquely named local tables and uses dummy credentials. It passes mocked API Gateway claims to the actual Lambda handler and runs the reservation transactions through the AWS SDK against DynamoDB Local.
 
+## Volunteer signup and elevated role requests
+
+Choose **Create an account**, enter a name, email and a password of at least eight characters with uppercase and lowercase letters, a number and a symbol, then enter the six-digit verification code sent by Cognito (`no-reply@verificationemail.com` when using Cognito's built-in email sender). After email OTP verification, signing in enrolls the user directly as an active `VOLUNTEER` via `POST /v1/access-requests`.
+
+Volunteers who also manage a shelter can request `SHELTER_MANAGER` promotion from **Profile** (`POST /v1/access-requests/shelter-manager`). An existing coordinator opens **Approvals**, selects the assigned shelter, and approves (once the volunteer has no active `RESERVED`/`IN_TRANSIT` missions) or denies while preserving volunteer access. Coordinators remain provisioned separately.
+
+Deploy the updated SAM stack before publishing the client. The pilot uses Cognito's built-in email sender with a clear transactional verification template at zero extra cost (up to Cognito's built-in quota; inbox vs spam placement on shared Cognito sender domains depends on mailbox providers unless a custom verified domain via Amazon SES is configured). [API contract](docs/FOUNDATION_CONTRACT.md)
+
 ## Build and provision the pilot
 
 From the project root, build with the AWS SAM CLI:
@@ -80,7 +88,7 @@ one bundle and races pickup against pre-pickup cancellation.
 The pilot stack (`warmroute-pilot`) is deployed in `ap-south-1`:
 - Web client (Amplify Hosting `d2hz0rru7x63hc`): `https://main.d2hz0rru7x63hc.amplifyapp.com`
 - SAM builds both Linux ARM64 Go functions (`provided.al2023`) and [infra/build-amplify-web.sh](infra/build-amplify-web.sh) builds the Flutter web application with `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID`, and `API_BASE_URL` (ending in `/v1`).
-- Set `WebOrigin` on the SAM stack to the deployed web origin and keep a [SPA 200 rewrite](https://docs.aws.amazon.com/amplify/latest/userguide/redirect-rewrite-examples.html) for deep links.
+- Set `WebOrigin` on the SAM stack to the deployed web origin and keep a [SPA 200 rewrite](https://docs.aws.amazon.com/amplify/latest/userguide/redirect-rewrite-examples.html) for deep links. Use [infra/amplify-rewrites.json](infra/amplify-rewrites.json) to rewrite only extensionless paths. Verify that `/assets/fonts/MaterialIcons-Regular.otf` returns a font and that `.wasm` requests return WebAssembly.
 
 The cloud reservation and feature gates are opt-in and run against existing tables in an isolated `audit_` workspace. With approved test access and the eleven `TABLE_*` environment variables set, run from `backend/`:
 

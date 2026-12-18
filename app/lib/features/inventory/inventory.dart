@@ -1,14 +1,19 @@
+import '../../app/visualizations.dart';
+import '../../app/night.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../app/async_view.dart';
 import '../../app/actions.dart';
+import '../../app/async_view.dart';
 import '../../app/theme.dart';
+import '../../core/api.dart';
 import '../../core/catalog.dart';
+import '../../core/l10n.dart';
 import '../../core/preferences.dart';
 import '../missions/offers.dart';
 
 class InventoryPage extends ConsumerStatefulWidget {
   const InventoryPage({super.key});
+
   @override
   ConsumerState<InventoryPage> createState() => _InventoryPageState();
 }
@@ -16,6 +21,7 @@ class InventoryPage extends ConsumerStatefulWidget {
 class _InventoryPageState extends ConsumerState<InventoryPage> {
   String? selected;
   bool bundles = false;
+
   @override
   Widget build(BuildContext context) {
     final s = ref.watch(preferencesProvider).strings;
@@ -29,265 +35,191 @@ class _InventoryPageState extends ConsumerState<InventoryPage> {
           eyebrow: s.coordinatorWorkspace,
           title: s.inventoryTitle,
           subtitle: s.t(
-            'Inspect collection-point stock and its custody breakdown.',
-            'संग्रह केंद्र का स्टॉक और उसका कस्टडी विवरण देखें।',
+            'Track donations and stock at each collection point.',
+            'हर संग्रह केंद्र पर दान और स्टॉक ट्रैक करें।',
           ),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 16),
         Align(
-          alignment: Alignment.centerLeft,
-          child: FilledButton.icon(
-            onPressed: offline
-                ? null
-                : () => runAction(
-                    context,
-                    ref,
-                    title: 'Create collection point',
-                    path: '/collection-points',
-                    base: {'open': true},
-                    fields: const [
-                      FieldSpec('name', 'Point name'),
-                      FieldSpec('address', 'Address'),
-                      FieldSpec('hours', 'Opening hours', optional: true),
-                      FieldSpec(
-                        'lat',
-                        'Latitude (optional)',
-                        decimal: true,
-                        optional: true,
-                      ),
-                      FieldSpec(
-                        'lng',
-                        'Longitude (optional)',
-                        decimal: true,
-                        optional: true,
-                      ),
-                    ],
-                    transform: validateCoordinatePair,
-                  ),
+          alignment: AlignmentDirectional.centerStart,
+          child: OutlinedButton.icon(
+            onPressed: offline ? null : () => _editPoint(context, ref, s),
             icon: const Icon(Icons.add),
-            label: const Text('Add collection point'),
+            label: Text(s.t('Add collection point', 'संग्रह केंद्र जोड़ें')),
           ),
         ),
-        const SizedBox(height: 12),
         CatalogView(
           path: '/collection-points',
+          showSync: false,
           builder: (context, points) {
             if (points.isEmpty) {
-              return const StatePanel(
+              return StatePanel(
                 icon: Icons.location_off_outlined,
-                title: 'No collection points',
-                text:
-                    'Collection points will appear when added to the workspace.',
+                title: s.t('No collection points', 'कोई संग्रह केंद्र नहीं'),
+                text: s.t(
+                  'Collection points will appear when added to the workspace.',
+                  'कार्यक्षेत्र में जोड़े गए संग्रह केंद्र यहाँ दिखेंगे।',
+                ),
               );
             }
             final id = points.any((p) => p['pointId'] == selected)
                 ? selected!
                 : points.first['pointId'].toString();
             final point = points.firstWhere((p) => p['pointId'] == id);
+            final open = point['open'] == true;
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                DropdownButtonFormField<String>(
-                  initialValue: id,
-                  decoration: const InputDecoration(
-                    labelText: 'Collection point',
-                  ),
-                  items: [
-                    for (final p in points)
-                      DropdownMenuItem(
-                        value: p['pointId'].toString(),
-                        child: Text(p['name'].toString()),
-                      ),
-                  ],
-                  onChanged: (v) => setState(() => selected = v),
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    OutlinedButton(
-                      onPressed: () => runAction(
-                        context,
-                        ref,
-                        title: 'Edit collection point',
-                        path: '/collection-points/${Uri.encodeComponent(id)}',
-                        method: 'PATCH',
-                        base: {'expectedVersion': point['version']},
-                        fields: [
-                          FieldSpec(
-                            'name',
-                            'Point name',
-                            initial: point['name'].toString(),
+                Card(
+                  margin: EdgeInsets.zero,
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        DropdownButtonFormField<String>(
+                          key: ValueKey(id),
+                          initialValue: id,
+                          isExpanded: true,
+                          decoration: InputDecoration(
+                            labelText: s.t('Collection point', 'संग्रह केंद्र'),
+                            prefixIcon: const Icon(Icons.warehouse_outlined),
                           ),
-                          FieldSpec(
-                            'address',
-                            'Address',
-                            initial: point['address'].toString(),
-                          ),
-                          FieldSpec(
-                            'hours',
-                            'Opening hours',
-                            initial: point['hours']?.toString() ?? '',
-                            optional: true,
-                            includeEmpty: true,
-                          ),
-                          FieldSpec(
-                            'lat',
-                            'Latitude (optional)',
-                            initial: point['lat']?.toString() ?? '',
-                            decimal: true,
-                            optional: true,
-                            includeEmpty: true,
-                          ),
-                          FieldSpec(
-                            'lng',
-                            'Longitude (optional)',
-                            initial: point['lng']?.toString() ?? '',
-                            decimal: true,
-                            optional: true,
-                            includeEmpty: true,
-                          ),
-                          FieldSpec(
-                            'open',
-                            'Status',
-                            initial: point['open'] == true ? 'Open' : 'Closed',
-                            choices: const ['Open', 'Closed'],
-                          ),
-                        ],
-                        transform: (b) => validateCoordinatePair({
-                          ...b,
-                          'open': b['open'] == 'Open',
-                        }),
-                      ),
-                      child: const Text('Edit point'),
-                    ),
-                    FilledButton(
-                      onPressed: point['open'] != true
-                          ? null
-                          : () => runAction(
-                              context,
-                              ref,
-                              title: 'Add donation',
-                              path: '/inventory/donations',
-                              base: {'pointId': id},
-                              fields: const [
-                                FieldSpec(
-                                  'itemType',
-                                  'Item',
-                                  choices: ['BLANKET', 'JACKET'],
+                          items: [
+                            for (final point in points)
+                              DropdownMenuItem(
+                                value: point['pointId'].toString(),
+                                child: Text(
+                                  point['name'].toString(),
+                                  overflow: TextOverflow.ellipsis,
                                 ),
-                                FieldSpec(
-                                  'quantity',
-                                  'Total quantity',
-                                  number: true,
-                                ),
-                                FieldSpec(
-                                  'sizes',
-                                  'Bundle sizes, comma separated',
-                                ),
-                                FieldSpec(
-                                  'notes',
-                                  'Notes',
-                                  optional: true,
-                                  multiline: true,
-                                ),
-                              ],
-                              transform: (b) {
-                                final sizes = b['sizes']
-                                    .toString()
-                                    .split(',')
-                                    .map((s) => int.parse(s.trim()))
-                                    .toList();
-                                if (sizes.any((s) => s <= 0) ||
-                                    sizes.fold<int>(0, (a, n) => a + n) !=
-                                        b['quantity']) {
-                                  throw const FormatException();
-                                }
-                                return {
-                                  'pointId': id,
-                                  'itemType': b['itemType'],
-                                  'quantity': b['quantity'],
-                                  'bundleSizes': sizes,
-                                  if (b['notes'] != null) 'notes': b['notes'],
-                                };
-                              },
+                              ),
+                          ],
+                          onChanged: (v) => setState(() => selected = v),
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  if (point['address'] case final String address
+                                      when address.isNotEmpty)
+                                    Text(address),
+                                  if (point['hours'] case final String hours
+                                      when hours.isNotEmpty)
+                                    Text(hours),
+                                ],
+                              ),
                             ),
-                      child: const Text('Add donation'),
+                            const SizedBox(width: 8),
+                            StatusChip(
+                              open ? s.t('Open', 'खुला') : s.t('Closed', 'बंद'),
+                              icon: open
+                                  ? Icons.check_circle_outline
+                                  : Icons.block,
+                              warning: !open,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            TextButton.icon(
+                              onPressed: () =>
+                                  _editPoint(context, ref, s, point),
+                              icon: const Icon(Icons.edit_outlined, size: 17),
+                              label: Text(
+                                s.t('Edit point', 'केंद्र संपादित करें'),
+                              ),
+                            ),
+                            FilledButton.icon(
+                              onPressed: open
+                                  ? () => _addDonation(context, ref, s, id)
+                                  : null,
+                              icon: const Icon(Icons.add, size: 18),
+                              label: Text(s.t('Add donation', 'दान जोड़ें')),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
-                const SizedBox(height: 12),
-                SegmentedButton<bool>(
-                  segments: const [
-                    ButtonSegment(value: false, label: Text('Batches')),
-                    ButtonSegment(value: true, label: Text('Bundles')),
-                  ],
-                  selected: {bundles},
-                  onSelectionChanged: (s) => setState(() => bundles = s.first),
+                const SizedBox(height: 16),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: SizedBox(
+                    width: 360,
+                    child: SegmentedButton<bool>(
+                      showSelectedIcon: false,
+                      segments: [
+                        ButtonSegment(
+                          value: false,
+                          label: Text(s.t('Batches', 'बैच')),
+                        ),
+                        ButtonSegment(
+                          value: true,
+                          label: Text(s.t('Bundles', 'बंडल')),
+                        ),
+                      ],
+                      style: const ButtonStyle(
+                        minimumSize: WidgetStatePropertyAll(Size(48, 44)),
+                        visualDensity: VisualDensity.standard,
+                      ),
+                      selected: {bundles},
+                      onSelectionChanged: (selection) =>
+                          setState(() => bundles = selection.first),
+                    ),
+                  ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
                 CatalogView(
+                  onRefresh: () =>
+                      ref.invalidate(catalogProvider('/collection-points')),
                   path:
                       '/inventory?pointId=${Uri.encodeQueryComponent(id)}&view=${bundles ? 'bundles' : 'batches'}',
                   builder: (context, rows) {
                     if (rows.isEmpty) {
-                      return const StatePanel(
+                      return StatePanel(
                         icon: Icons.inventory_2_outlined,
-                        title: 'No stock records',
-                        text:
-                            'This collection point has no records in this view.',
+                        title: s.t(
+                          'No stock records',
+                          'स्टॉक का कोई रिकॉर्ड नहीं',
+                        ),
+                        text: s.t(
+                          'This collection point has no records in this view.',
+                          'इस संग्रह केंद्र के लिए यहाँ कोई रिकॉर्ड नहीं है।',
+                        ),
                       );
                     }
-                    return Column(
-                      children: [
-                        for (final row in rows)
-                          Card(
-                            child: Padding(
-                              padding: const EdgeInsets.all(16),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Text(
-                                    label(row['itemType']),
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.titleLarge,
-                                  ),
-                                  Text(
-                                    (row[bundles ? 'bundleId' : 'batchId'] ??
-                                            '')
-                                        .toString(),
-                                    style: TextStyle(
-                                      color: mutedColor(context),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  if (bundles)
-                                    StatusChip(
-                                      '${row['quantity']} · ${label(row['status'])}',
-                                    )
-                                  else
-                                    Wrap(
-                                      spacing: 16,
-                                      runSpacing: 8,
-                                      children: [
-                                        for (final entry in const {
-                                          'available': 'Available',
-                                          'reserved': 'Reserved',
-                                          'inTransit': 'In transit',
-                                          'delivered': 'Delivered',
-                                        }.entries)
-                                          Text(
-                                            '${entry.value} · ${row[entry.key]}',
-                                          ),
-                                      ],
-                                    ),
-                                ],
+                    return LayoutBuilder(
+                      builder: (context, constraints) {
+                        const gap = 12.0;
+                        final width = constraints.maxWidth;
+                        final cardWidth = width >= 720
+                            ? (width - gap) / 2
+                            : width;
+                        return Wrap(
+                          spacing: gap,
+                          runSpacing: gap,
+                          children: [
+                            for (final row in rows)
+                              SizedBox(
+                                width: cardWidth,
+                                child: _StockCard(
+                                  row: row,
+                                  bundles: bundles,
+                                  strings: s,
+                                ),
                               ),
-                            ),
-                          ),
-                      ],
+                          ],
+                        );
+                      },
                     );
                   },
                 ),
@@ -298,6 +230,191 @@ class _InventoryPageState extends ConsumerState<InventoryPage> {
       ],
     );
   }
+}
+
+class _StockCard extends StatelessWidget {
+  const _StockCard({
+    required this.row,
+    required this.bundles,
+    required this.strings,
+  });
+  final Json row;
+  final bool bundles;
+  final AppStrings strings;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = strings;
+    final theme = Theme.of(context);
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const ReliefArt(ReliefIcon.hub, size: 48),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        s.enumLabel(row['itemType']),
+                        style: theme.textTheme.titleLarge,
+                      ),
+                      Text(
+                        (row[bundles ? 'bundleId' : 'batchId'] ?? '')
+                            .toString(),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (bundles)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: StatusChip(
+                  '${row['quantity']} · ${s.hi ? s.enumLabel(row['status']) : label(row['status'])}',
+                  icon: switch (row['status']) {
+                    'AVAILABLE' => Icons.check_circle_outline,
+                    'RESERVED' => Icons.bookmark_outline,
+                    'IN_TRANSIT' => Icons.local_shipping_outlined,
+                    'DELIVERED' => Icons.task_alt,
+                    _ => Icons.info_outline,
+                  },
+                ),
+              )
+            else
+              CustodyBar(batch: row, strings: s),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+void _editPoint(
+  BuildContext context,
+  WidgetRef ref,
+  AppStrings s, [
+  Json? point,
+]) {
+  final editing = point != null;
+  runAction(
+    context,
+    ref,
+    title: editing
+        ? s.t('Edit collection point', 'संग्रह केंद्र संपादित करें')
+        : s.t('Create collection point', 'संग्रह केंद्र बनाएँ'),
+    path: editing
+        ? '/collection-points/${Uri.encodeComponent(point['pointId'].toString())}'
+        : '/collection-points',
+    method: editing ? 'PATCH' : 'POST',
+    base: editing ? {'expectedVersion': point['version']} : {'open': true},
+    fields: [
+      FieldSpec(
+        'name',
+        s.t('Point name', 'केंद्र का नाम'),
+        initial: point?['name']?.toString() ?? '',
+      ),
+      FieldSpec(
+        'address',
+        s.t('Address', 'पता'),
+        initial: point?['address']?.toString() ?? '',
+      ),
+      FieldSpec(
+        'hours',
+        s.t('Opening hours', 'खुलने का समय'),
+        initial: point?['hours']?.toString() ?? '',
+        optional: true,
+        includeEmpty: editing,
+      ),
+      FieldSpec(
+        'lat',
+        s.t('Latitude (optional)', 'अक्षांश (वैकल्पिक)'),
+        initial: point?['lat']?.toString() ?? '',
+        decimal: true,
+        optional: true,
+        includeEmpty: editing,
+      ),
+      FieldSpec(
+        'lng',
+        s.t('Longitude (optional)', 'देशांतर (वैकल्पिक)'),
+        initial: point?['lng']?.toString() ?? '',
+        decimal: true,
+        optional: true,
+        includeEmpty: editing,
+      ),
+      if (editing)
+        FieldSpec(
+          'open',
+          s.t('Status', 'स्थिति'),
+          initial: point['open'] == true ? 'Open' : 'Closed',
+          choices: const ['Open', 'Closed'],
+        ),
+    ],
+    transform: editing
+        ? (body) =>
+              validateCoordinatePair({...body, 'open': body['open'] == 'Open'})
+        : validateCoordinatePair,
+  );
+}
+
+void _addDonation(
+  BuildContext context,
+  WidgetRef ref,
+  AppStrings s,
+  String id,
+) {
+  runAction(
+    context,
+    ref,
+    title: s.t('Add donation', 'दान जोड़ें'),
+    path: '/inventory/donations',
+    base: {'pointId': id},
+    fields: [
+      FieldSpec(
+        'itemType',
+        s.t('Item', 'सामग्री'),
+        choices: const ['BLANKET', 'JACKET'],
+      ),
+      FieldSpec('quantity', s.t('Total quantity', 'कुल मात्रा'), number: true),
+      FieldSpec(
+        'sizes',
+        s.t('Bundle sizes, comma separated', 'बंडल के आकार, कॉमा से अलग करें'),
+      ),
+      FieldSpec(
+        'notes',
+        s.t('Notes', 'टिप्पणियाँ'),
+        optional: true,
+        multiline: true,
+      ),
+    ],
+    transform: (body) {
+      final sizes = body['sizes']
+          .toString()
+          .split(',')
+          .map((size) => int.parse(size.trim()))
+          .toList();
+      if (sizes.any((size) => size <= 0) ||
+          sizes.fold<int>(0, (sum, size) => sum + size) != body['quantity']) {
+        throw const FormatException();
+      }
+      return {
+        'pointId': id,
+        'itemType': body['itemType'],
+        'quantity': body['quantity'],
+        'bundleSizes': sizes,
+        if (body['notes'] != null) 'notes': body['notes'],
+      };
+    },
+  );
 }
 
 class CoordinatorOverview extends StatelessWidget {

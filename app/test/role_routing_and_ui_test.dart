@@ -274,7 +274,9 @@ void main() {
       expect(find.text('Cancel reservation'), findsOneWidget);
       expect(find.text('Confirm physical pickup'), findsNothing);
       expect(
-        find.textContaining('Reservation expires · 2026-12-17T13:00:00Z'),
+        find.textContaining(
+          'Reservation expires · Thu, Dec 17 · ${TimeOfDay.fromDateTime(DateTime.parse("2026-12-17T13:00:00Z").toLocal()).format(tester.element(find.byType(MissionDetail)))}',
+        ),
         findsOneWidget,
       );
       expect(
@@ -373,7 +375,7 @@ void main() {
       router.go('/shelter/missions/m-1');
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Missions'));
+      await tester.tap(find.widgetWithText(TextButton, 'Incoming'));
       await tester.pumpAndSettle();
       expect(
         router.routeInformationProvider.value.uri.path,

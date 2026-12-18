@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -28,6 +29,11 @@ List<NavItem> navigation(String role) => switch (role) {
     NavItem('Inventory', '/coordinator/inventory', Icons.inventory_2_outlined),
     NavItem('Shelters', '/coordinator/shelters', Icons.home_work_outlined),
     NavItem('Missions', '/coordinator/missions', Icons.route_outlined),
+    NavItem(
+      'Approvals',
+      '/coordinator/approvals',
+      Icons.person_add_alt_1_outlined,
+    ),
     NavItem('Activity', '/coordinator/activity', Icons.history),
     NavItem('Lab', '/coordinator/lab', Icons.science_outlined),
     NavItem('Profile', '/profile', Icons.person_outline),
@@ -41,16 +47,23 @@ List<NavItem> navigation(String role) => switch (role) {
 
 class PageFrame extends StatelessWidget {
   final Widget child;
-  const PageFrame({super.key, required this.child});
+  final double maxWidth;
+  final EdgeInsetsGeometry? padding;
+  const PageFrame({
+    super.key,
+    required this.child,
+    this.maxWidth = 1200,
+    this.padding,
+  });
   @override
   Widget build(BuildContext context) {
     final desktop = MediaQuery.sizeOf(context).width >= 1024;
     return SingleChildScrollView(
-      padding: EdgeInsets.all(desktop ? 24 : 16),
+      padding: padding ?? EdgeInsets.all(desktop ? 24 : 16),
       child: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1200),
+          constraints: BoxConstraints(maxWidth: maxWidth),
           child: child,
         ),
       ),
@@ -78,6 +91,9 @@ class AppShell extends ConsumerWidget {
     if (selected < 0) {
       selected = items.indexWhere((i) => path.startsWith('${i.path}/'));
     }
+    if (path.startsWith('/shelter/missions')) {
+      selected = items.indexWhere((i) => i.path == '/shelter/incoming');
+    }
     if (selected < 0) selected = 0;
     final current = selected;
     return LayoutBuilder(
@@ -92,7 +108,7 @@ class AppShell extends ConsumerWidget {
                 width: double.infinity,
                 padding: EdgeInsets.symmetric(
                   horizontal: desktop ? 24 : 16,
-                  vertical: 12,
+                  vertical: 4,
                 ),
                 decoration: BoxDecoration(
                   color: Theme.of(context).colorScheme.surface,
@@ -174,13 +190,13 @@ class AppShell extends ConsumerWidget {
             children: [
               if (desktop)
                 Container(
-                  width: 232,
+                  width: 202,
                   color: dark ? darkSurface : forest,
                   child: SafeArea(
                     child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                      padding: const EdgeInsets.all(12),
+                      child: ListView(
+                        primary: false,
                         children: [
                           const Padding(
                             padding: EdgeInsets.symmetric(vertical: 12),
@@ -201,10 +217,13 @@ class AppShell extends ConsumerWidget {
                               padding: const EdgeInsets.only(bottom: 4),
                               child: Material(
                                 color: n == current
-                                    ? const Color(0xff30564a)
+                                    ? const Color(0xff513b20)
                                     : (dark ? darkSurface : forest),
                                 borderRadius: BorderRadius.circular(10),
                                 child: ListTile(
+                                  dense: true,
+                                  minLeadingWidth: 20,
+                                  horizontalTitleGap: 10,
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(10),
                                   ),
@@ -223,7 +242,7 @@ class AppShell extends ConsumerWidget {
                                 ),
                               ),
                             ),
-                          const Spacer(),
+                          const SizedBox(height: 24),
                           const Divider(color: Color(0xff537165)),
                           Text(
                             session.profile?['name']?.toString() ?? '',
@@ -261,17 +280,7 @@ class AppShell extends ConsumerWidget {
             ],
           ),
           bottomNavigationBar: !desktop && !tablet && !coordinatorMenu
-              ? NavigationBar(
-                  selectedIndex: current,
-                  onDestinationSelected: (n) => context.go(items[n].path),
-                  destinations: [
-                    for (final item in items)
-                      NavigationDestination(
-                        icon: Icon(item.icon),
-                        label: s.navTitle(item.title),
-                      ),
-                  ],
-                )
+              ? _BottomTabs(items: items, current: current, strings: s)
               : null,
         );
       },
@@ -341,6 +350,89 @@ class _ForegroundAlertBanner extends ConsumerWidget {
               ),
               const SizedBox(width: 8),
               const Icon(Icons.chevron_right, size: 18),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BottomTabs extends StatelessWidget {
+  final List<NavItem> items;
+  final int current;
+  final AppStrings strings;
+  const _BottomTabs({
+    required this.items,
+    required this.current,
+    required this.strings,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final background = Theme.of(context).scaffoldBackgroundColor;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle(
+        systemNavigationBarColor: background,
+        systemNavigationBarDividerColor: background,
+        systemNavigationBarIconBrightness: isDarkTheme(context)
+            ? Brightness.light
+            : Brightness.dark,
+      ),
+      child: Material(
+        color: background,
+        child: SafeArea(
+          top: false,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border(top: BorderSide(color: borderColor(context))),
+            ),
+            child: Row(
+              children: [
+                for (final (index, item) in items.indexed)
+                  Expanded(child: _tab(context, item, index == current)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _tab(BuildContext context, NavItem item, bool selected) {
+    final color = selected
+        ? (isDarkTheme(context) ? orange : forest)
+        : mutedColor(context);
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: InkWell(
+        onTap: () => context.go(item.path),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(3, 0, 3, 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 26,
+                height: 3,
+                decoration: BoxDecoration(
+                  color: selected ? color : Colors.transparent,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+              const SizedBox(height: 7),
+              Icon(item.icon, color: color, size: 20),
+              const SizedBox(height: 3),
+              Text(
+                strings.navTitle(item.title),
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 11.5,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                ),
+              ),
             ],
           ),
         ),

@@ -42,10 +42,11 @@ const (
 )
 
 type Write struct {
-	Key     Key
-	Action  Action
-	Value   any   // required for Create and Replace
-	Version int64 // previous record version for Replace, Check and Delete
+	Key       Key
+	Action    Action
+	Value     any    // required for Create and Replace
+	Version   int64  // previous record version for Replace, Check and Delete
+	GuardRole string // optional membership role and active-status precondition for Check
 }
 
 var (

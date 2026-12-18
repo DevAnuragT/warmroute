@@ -43,10 +43,9 @@ class AppStrings {
   String enumLabel(Object? value) {
     final raw = (value ?? '').toString();
     if (hi && _enumHi.containsKey(raw)) return _enumHi[raw]!;
-    return raw.toLowerCase().replaceFirstMapped(
-      RegExp(r'^.'),
-      (m) => m.group(0)!.toUpperCase(),
-    );
+    return (_enumHi.containsKey(raw) ? raw.replaceAll('_', ' ') : raw)
+        .toLowerCase()
+        .replaceFirstMapped(RegExp(r'^.'), (m) => m.group(0)!.toUpperCase());
   }
 
   String navTitle(String english) => switch (english) {
@@ -56,6 +55,7 @@ class AppStrings {
     'Overview' => t('Overview', 'अवलोकन'),
     'Inventory' => t('Inventory', 'इन्वेंटरी'),
     'Shelters' => t('Shelters', 'आश्रय'),
+    'Approvals' => t('Approvals', 'अनुमोदन'),
     'Activity' => t('Activity', 'गतिविधि'),
     'Lab' => t('Lab', 'लैब'),
     'Incoming' => t('Incoming', 'आवक'),
@@ -181,7 +181,7 @@ class AppStrings {
   String get dailyBreakdown =>
       t('Daily delivery summary', 'दैनिक वितरण सारांश');
   String get offlineReadOnly =>
-      t('Offline — read only', 'ऑफ़लाइन — केवल पढ़ने योग्य');
+      t('Offline — read only', 'ऑफ़लाइन · सिर्फ़ देखें');
   String get cachedSnapshotLabel =>
       t('Cached snapshot', 'कैश किया गया स्नैपशॉट');
   String get showHandoverQr =>
@@ -208,7 +208,7 @@ class AppStrings {
   String get openInMaps => t('Open in Maps', 'मैप्स में खोलें');
   String get directions => t('Directions', 'दिशा-निर्देश');
   String get routeLeg => t('route leg', 'मार्ग दूरी');
-  String get referenceOrigin => t('Reference hub', 'संदर्भ केंद्र');
+  String get referenceOrigin => t('Reference hub', 'शुरुआत');
   String get urgentPlanAlert => t(
     'Delivery plan updated — tap to acknowledge',
     'वितरण योजना अद्यतन — स्वीकृति के लिए टैप करें',

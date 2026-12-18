@@ -42,7 +42,8 @@ type Change struct {
 }
 
 type Runner struct {
-	Store repository.Store
+	Store     repository.Store
+	GuardRole string
 }
 
 func (r Runner) Run(ctx context.Context, actor domain.Actor, operation, requestID, correlationID string, payload any,
@@ -83,7 +84,7 @@ func (r Runner) Run(ctx context.Context, actor domain.Actor, operation, requestI
 			var user domain.User
 			err := r.Store.Get(ctx, userKey, &user)
 			switch {
-			case errors.Is(err, repository.ErrNotFound) || err == nil && (!user.Active || user.Version != actor.User.Version):
+			case errors.Is(err, repository.ErrNotFound) || err == nil && (!user.Active || user.Version != actor.User.Version || r.GuardRole != "" && user.Role != r.GuardRole):
 				return domain.IdempotencyResult{}, Forbidden()
 			case err != nil:
 				return domain.IdempotencyResult{}, err
@@ -105,7 +106,7 @@ func (r Runner) Run(ctx context.Context, actor domain.Actor, operation, requestI
 			change.Audit.EventID, change.Audit.Actor, change.Audit.Action = rand.Text(), actor.User.UserID, operation
 			change.Audit.CorrelationID, change.Audit.CreatedAt = correlationID, now
 			change.Writes = append(change.Writes,
-				repository.Write{Key: userKey, Action: repository.Check, Version: actor.User.Version},
+				repository.Write{Key: userKey, Action: repository.Check, Version: actor.User.Version, GuardRole: r.GuardRole},
 				repository.Write{Key: repository.Key{Table: repository.InventoryEvents, PK: actor.Scope, SK: now + "#" + change.Audit.EventID},
 					Action: repository.Create, Value: change.Audit},
 				repository.Write{Key: key, Action: repository.Create, Value: result},

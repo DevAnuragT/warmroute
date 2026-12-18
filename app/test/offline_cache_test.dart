@@ -117,6 +117,7 @@ void main() {
       (tester) async {
         final store = MemoryPendingStore();
         var online = true;
+        var denied = false;
         final volProfile = {
           'userId': 'u-1',
           'orgId': 'south-delhi',
@@ -124,6 +125,7 @@ void main() {
           'role': 'VOLUNTEER',
         };
         final client = MockClient((request) async {
+          if (denied) return http.Response('{}', 403);
           if (!online) {
             throw const SocketException('offline');
           }
@@ -273,6 +275,40 @@ void main() {
 
         await tester.pumpWidget(const SizedBox.shrink());
         coldContainer.dispose();
+        denied = true;
+        final revoked = ProviderContainer(
+          overrides: [
+            apiProvider.overrideWithValue(api),
+            readCacheStoreProvider.overrideWithValue(store),
+            sessionProvider.overrideWith(
+              (_) =>
+                  TestSessionController(api, SessionPhase.approved, volProfile),
+            ),
+          ],
+        );
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: revoked,
+            child: const MaterialApp(
+              home: Scaffold(
+                body: SingleChildScrollView(
+                  child: Column(
+                    children: [
+                      OffersPage(),
+                      MissionDetail(id: 'm-1'),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Offline — read only'), findsNothing);
+        expect(find.textContaining('AIIMS Night Shelter'), findsNothing);
+        expect(find.text('Confirm physical pickup'), findsNothing);
+        await tester.pumpWidget(const SizedBox.shrink());
+        revoked.dispose();
         await tester.pump(const Duration(milliseconds: 1));
       },
     );

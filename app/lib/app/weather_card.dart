@@ -13,40 +13,38 @@ class WeatherContextBanner extends ConsumerWidget {
     if (weather == null) return const SizedBox.shrink();
     final s = ref.watch(preferencesProvider).strings;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Card(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(Icons.thermostat_outlined, color: primaryAccent(context)),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '${s.southDelhiWeather} · ${weather.temperatureC.toStringAsFixed(1)}°C '
-                      '(${s.t('feels', 'महसूस')} ${weather.apparentC.toStringAsFixed(1)}°C) · '
-                      '${weather.conditionLabel(s)} · '
-                      '${s.t('Wind', 'हवा')} ${weather.windKmh.toStringAsFixed(1)} km/h',
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${s.t('Source', 'स्रोत')}: ${weather.source} · ${weather.observedAt} · ${s.weatherAdvisoryNote}',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: mutedColor(context),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+      padding: const EdgeInsets.only(bottom: 0),
+      child: ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        childrenPadding: const EdgeInsets.only(bottom: 10),
+        dense: true,
+        visualDensity: VisualDensity.compact,
+        minTileHeight: 40,
+        shape: const Border(),
+        collapsedShape: const Border(),
+        leading: Icon(
+          Icons.thermostat_outlined,
+          color: primaryAccent(context),
+          size: 20,
+        ),
+        title: Text(
+          '${s.southDelhiWeather} · ${weather.temperatureC.toStringAsFixed(1)}°C · ${weather.conditionLabel(s)}',
+          style: TextStyle(
+            color: mutedColor(context),
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
           ),
         ),
+        children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              "${s.t('Feels like', 'महसूस')} ${weather.apparentC.toStringAsFixed(1)}°C · ${s.t('Wind', 'हवा')} ${weather.windKmh.toStringAsFixed(1)} km/h\n"
+              "${s.t('Source', 'स्रोत')}: ${weather.source} · ${weather.observedAt} · ${s.weatherAdvisoryNote}",
+              style: TextStyle(fontSize: 12, color: mutedColor(context)),
+            ),
+          ),
+        ],
       ),
     );
   }

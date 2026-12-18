@@ -26,21 +26,21 @@ void main() {
         final prefs = AppPreferences(store: store);
 
         expect(prefs.language, AppLanguage.en);
-        expect(prefs.themeMode, ThemeMode.light);
+        expect(prefs.themeMode, ThemeMode.dark);
 
         await prefs.setLanguage(AppLanguage.hi);
-        await prefs.setThemeMode(ThemeMode.dark);
+        await prefs.setThemeMode(ThemeMode.light);
 
         final reloaded = AppPreferences(store: store);
         await reloaded.load();
         expect(reloaded.language, AppLanguage.hi);
-        expect(reloaded.themeMode, ThemeMode.dark);
+        expect(reloaded.themeMode, ThemeMode.light);
 
         store.failRead = true;
         final fallback = AppPreferences(store: store);
         await fallback.load();
         expect(fallback.language, AppLanguage.en);
-        expect(fallback.themeMode, ThemeMode.light);
+        expect(fallback.themeMode, ThemeMode.dark);
       },
     );
 

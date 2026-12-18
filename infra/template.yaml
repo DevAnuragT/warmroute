@@ -40,10 +40,16 @@ Resources:
           - Name: verified_email
             Priority: 1
       AdminCreateUserConfig:
-        AllowAdminCreateUserOnly: true
+        AllowAdminCreateUserOnly: false
+      VerificationMessageTemplate:
+        DefaultEmailOption: CONFIRM_WITH_CODE
+        EmailSubject: WarmRoute email verification code
+        EmailMessage: 'Enter this six-digit code in WarmRoute to verify your email address: {####}'
+      UserAttributeUpdateSettings:
+        AttributesRequireVerificationBeforeUpdate: [email]
       Policies:
         PasswordPolicy:
-          MinimumLength: 12
+          MinimumLength: 8
           RequireLowercase: true
           RequireUppercase: true
           RequireNumbers: true
@@ -357,6 +363,28 @@ Resources:
                 - !GetAtt InventoryEventsTable.Arn
                 - !GetAtt IdempotencyTable.Arn
                 - !GetAtt ReceiptsTable.Arn
+            - Sid: SubmitAndDecideAccess
+              Effect: Allow
+              Action: dynamodb:PutItem
+              Resource: !GetAtt UsersTable.Arn
+              Condition:
+                ForAllValues:StringEquals:
+                  dynamodb:LeadingKeys:
+                    - !Ref PilotScope
+                    - !Sub '${PilotScope}#requests'
+                    - !Sub '${PilotScope}#mission-guards'
+                'Null':
+                  dynamodb:LeadingKeys: 'false'
+            - Sid: ListAccessRequests
+              Effect: Allow
+              Action: dynamodb:Query
+              Resource: !GetAtt UsersTable.Arn
+              Condition:
+                ForAllValues:StringEquals:
+                  dynamodb:LeadingKeys:
+                    - !Sub '${PilotScope}#requests'
+                'Null':
+                  dynamodb:LeadingKeys: 'false'
             - Sid: CreateIsolatedLabIdentities
               Effect: Allow
               Action: dynamodb:PutItem
@@ -375,6 +403,30 @@ Resources:
                 - dynamodb:DeleteItem
               Resource: !GetAtt CommitmentsTable.Arn
       Events:
+        SubmitAccess:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/access-requests
+            Method: POST
+        RequestShelterManager:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/access-requests/shelter-manager
+            Method: POST
+        PendingAccess:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/access-requests
+            Method: GET
+        DecideAccess:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/access-requests/{sub}/decision
+            Method: POST
         Me:
           Type: HttpApi
           Properties:

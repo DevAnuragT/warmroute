@@ -253,6 +253,10 @@ class _ActionDialogState extends State<_ActionDialog> {
   Widget build(BuildContext context) => PopScope(
     canPop: !busy,
     child: AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      titleTextStyle: Theme.of(context).textTheme.titleLarge,
       title: Text(existing == null ? widget.title : 'Review pending request'),
       content: SizedBox(
         width: 420,
@@ -279,7 +283,9 @@ class _ActionDialogState extends State<_ActionDialog> {
                 ],
                 if (existing == null && widget.description != null)
                   Text(widget.description!),
-                if (existing == null && widget.fields.isEmpty)
+                if (existing == null &&
+                    widget.fields.isEmpty &&
+                    widget.description == null)
                   const Text('Confirm this action to continue.'),
                 if (existing == null)
                   for (final f in widget.fields)
@@ -293,7 +299,16 @@ class _ActionDialogState extends State<_ActionDialog> {
                                 for (final choice in f.choices!)
                                   DropdownMenuItem(
                                     value: choice,
-                                    child: Text(choice),
+                                    child: Text(
+                                      choice.isNotEmpty &&
+                                              choice == choice.toUpperCase()
+                                          ? choice[0] +
+                                                choice
+                                                    .substring(1)
+                                                    .toLowerCase()
+                                                    .replaceAll('_', ' ')
+                                          : choice,
+                                    ),
                                   ),
                               ],
                               onChanged: payload != null

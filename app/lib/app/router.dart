@@ -1,3 +1,4 @@
+import '../features/auth/approvals.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -75,7 +76,8 @@ final routerProvider = Provider<GoRouter>((ref) {
         routes: [
           GoRoute(
             path: '/profile',
-            builder: (_, _) => const PageFrame(child: ProfilePage()),
+            builder: (_, _) =>
+                const PageFrame(maxWidth: 760, child: ProfilePage()),
           ),
           GoRoute(
             path: '/volunteer/home',
@@ -83,11 +85,16 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: '/volunteer/map',
-            builder: (_, _) => const PageFrame(child: VolunteerMapPage()),
+            builder: (context, _) => PageFrame(
+              maxWidth: 1000,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: const VolunteerMapPage(),
+            ),
           ),
           GoRoute(
             path: '/volunteer/offer/:bundleId',
             builder: (_, state) => PageFrame(
+              maxWidth: 760,
               child: OfferDetail(
                 key: ValueKey(state.uri.toString()),
                 bundleId: state.pathParameters['bundleId']!,
@@ -99,6 +106,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/volunteer/missions',
             builder: (_, state) => PageFrame(
+              maxWidth: 760,
               child: MissionList(
                 claimedId: state.extra is Json
                     ? (state.extra as Json)['missionId']?.toString()
@@ -120,10 +128,16 @@ final routerProvider = Provider<GoRouter>((ref) {
             GoRoute(
               path: '/$role/missions/:id',
               builder: (_, state) => PageFrame(
+                maxWidth: 760,
                 child: MissionDetail(id: state.pathParameters['id']!),
               ),
             ),
           ],
+          GoRoute(
+            path: '/coordinator/approvals',
+            builder: (_, _) =>
+                const PageFrame(maxWidth: 760, child: ApprovalsPage()),
+          ),
           GoRoute(
             path: '/coordinator/overview',
             builder: (_, _) => const PageFrame(child: DashboardPage()),
@@ -134,16 +148,19 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: '/coordinator/lab',
-            builder: (_, _) => const PageFrame(child: LabPage()),
+            builder: (_, _) => const PageFrame(maxWidth: 760, child: LabPage()),
           ),
           GoRoute(
             path: '/coordinator/lab/:id',
-            builder: (_, state) =>
-                PageFrame(child: LabRunPage(id: state.pathParameters['id']!)),
+            builder: (_, state) => PageFrame(
+              maxWidth: 760,
+              child: LabRunPage(id: state.pathParameters['id']!),
+            ),
           ),
           GoRoute(
             path: '/shelter/incoming',
-            builder: (_, _) => const PageFrame(child: MissionList()),
+            builder: (_, _) =>
+                const PageFrame(maxWidth: 760, child: MissionList()),
           ),
           GoRoute(
             path: '/coordinator/inventory',

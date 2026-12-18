@@ -136,6 +136,13 @@ func (d *Dynamo) transactionItem(w Write) (types.TransactWriteItem, error) {
 			ExpressionAttributeNames: names, ExpressionAttributeValues: values,
 		}}, nil
 	case Check:
+		if w.GuardRole != "" {
+			condition += " AND #active = :active AND #role = :role AND #sub = :sub AND #user = :sub"
+			names["#active"], names["#role"], names["#sub"], names["#user"] = "active", "role", "cognitoSub", "userId"
+			values[":active"] = &types.AttributeValueMemberBOOL{Value: true}
+			values[":role"] = &types.AttributeValueMemberS{Value: w.GuardRole}
+			values[":sub"] = &types.AttributeValueMemberS{Value: w.Key.SK}
+		}
 		return types.TransactWriteItem{ConditionCheck: &types.ConditionCheck{
 			TableName: &table, Key: key, ConditionExpression: &condition,
 			ExpressionAttributeNames: names, ExpressionAttributeValues: values,

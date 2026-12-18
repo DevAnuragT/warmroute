@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:warmroute/app/router.dart';
+import 'package:warmroute/app/theme.dart';
 import 'package:warmroute/core/api.dart';
 import 'package:warmroute/core/read_cache.dart';
 import 'package:warmroute/features/auth/session.dart';
@@ -229,22 +231,28 @@ void main() {
           ],
         );
 
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final router = container.read(routerProvider)..go('/volunteer/map');
         await tester.pumpWidget(
           UncontrolledProviderScope(
             container: container,
-            child: const MaterialApp(
-              home: Scaffold(
-                body: SingleChildScrollView(child: VolunteerMapPage()),
-              ),
-            ),
+            child: MaterialApp.router(theme: warmTheme(), routerConfig: router),
           ),
         );
-        await tester.pumpAndSettle();
+        for (final width in [320.0, 390.0, 1280.0]) {
+          tester.view.physicalSize = Size(width, 844);
+          await tester.pumpAndSettle();
+          final rect = tester.getRect(find.byType(VolunteerMapPage));
+          if (width < 600) {
+            expect(rect.left, 10);
+            expect(width - rect.right, 10);
+          } else {
+            expect(rect.width, 1000);
+          }
+        }
 
-        expect(
-          find.text('Coordinates unavailable — list-first mode active'),
-          findsOneWidget,
-        );
+        expect(find.text('No active routes'), findsOneWidget);
         expect(find.text('Pickup · Hub Without GPS'), findsOneWidget);
         expect(find.text('Shelter · Shelter Without GPS'), findsOneWidget);
 

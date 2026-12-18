@@ -17,6 +17,7 @@ Eleven scoped tables from the technical specification use physical string keys `
 | Logical table | pk | sk |
 |---|---|---|
 | Users | scope | Cognito sub |
+| Users (applications) | scope#requests | Cognito sub |
 | CollectionPoints | scope | pointId |
 | Shelters | scope | shelterId |
 | Batches | scope#pointId | batchId |
@@ -32,15 +33,19 @@ Bundle index `ByStatus` uses `byStatusPk` / `byStatusSk` as defined in the techn
 
 ## HTTP
 
-Use API Gateway JWT authorizer claims only. Accept Cognito access tokens (`token_use=access`); obtain active membership from `PILOT_SCOPE` and `sub`. The public profile uses `userId, name, role, orgId, workspaceId, assignedShelterIds, assignedPointIds`. Role values are VOLUNTEER, COORDINATOR and SHELTER_MANAGER. Responses contain a direct JSON object. Errors use the technical spec's structured envelope.
+Use API Gateway JWT authorizer claims only. Except for access enrollment and shelter-manager role requests, accept Cognito access tokens (`token_use=access`); obtain active membership from `PILOT_SCOPE` and `sub`. The public profile uses `userId, name, role, orgId, workspaceId, assignedShelterIds, assignedPointIds`. Role values are VOLUNTEER, COORDINATOR and SHELTER_MANAGER. Responses contain a direct JSON object. Errors use the technical spec's structured envelope.
 
 | Route | Body and result |
 |---|---|
+| POST /v1/access-requests | Empty JSON object with a verified Cognito ID token (`token_use=id`, `email_verified=true`). Creates an active `VOLUNTEER` membership directly or returns current status (`APPROVED`, `DENIED`). |
+| POST /v1/access-requests/shelter-manager | Empty JSON object with a verified Cognito ID token for an active `VOLUNTEER`. Queues or returns a `SHELTER_MANAGER` promotion request (`PENDING`, `APPROVED`, `DENIED`). |
+| GET /v1/access-requests | Active coordinator only. Returns pending shelter-manager promotion requests with `sub`, `name`, `email`, `version` and `createdAt`. |
+| POST /v1/access-requests/{sub}/decision | Active coordinator only. Body includes `decision` (`APPROVE` or `DENY`), `version`, and `shelterId` on `APPROVE`. Blocks promotion while active missions exist and serializes against claims via the per-volunteer mission guard. |
 | GET /v1/me | 200 approved profile |
 | POST /v1/missions/claim | `pointId, bundleId, shelterId, expectedBundleVersion?`. 201 with the stored mission. |
 | POST /v1/missions/{id}/cancel | `expectedVersion`. 200 with the cancelled mission. Own volunteer or scoped coordinator. |
 
-Write requests require UUID `Idempotency-Key`. Idempotency rows hold a canonical typed-request hash, status code, JSON response and UTC creation time. Include mission ID in the cancellation hash. Preserve original HTTP status and response on replay. Store the result and audit event in the same transaction as custody changes. Never expose DynamoDB errors in HTTP responses.
+Enrollment is idempotent by subject. Other write requests require UUID `Idempotency-Key`. Idempotency rows hold a canonical typed-request hash, status code, JSON response and UTC creation time. Include mission ID in the cancellation hash. Preserve original HTTP status and response on replay. Store the result and audit event in the same transaction as custody changes. Never expose DynamoDB errors in HTTP responses.
 
 ## Catalog and offers
 

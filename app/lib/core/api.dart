@@ -27,7 +27,7 @@ class ApiClient {
       _baseUrl = (baseUrl ?? AppConfig.api).replaceFirst(RegExp(r'/$'), '');
   static String requestKey() => const Uuid().v4();
 
-  Future<String> _token({bool refresh = false}) async {
+  Future<String> _token({bool refresh = false, bool useIdToken = false}) async {
     if (_tokenProvider != null) {
       return _tokenProvider(refresh: refresh);
     }
@@ -44,7 +44,7 @@ class ApiClient {
         'Your session has expired. Sign in again.',
       );
     }
-    return tokens.accessToken.raw;
+    return useIdToken ? tokens.idToken.raw : tokens.accessToken.raw;
   }
 
   Future<Json> request(
@@ -52,12 +52,22 @@ class ApiClient {
     String method = 'GET',
     Json? body,
     String? key,
+    bool useIdToken = false,
     String? expectedUserId,
     List<String>? expectedScope,
   }) async {
+    if (useIdToken &&
+        (!const {
+              '/access-requests',
+              '/access-requests/shelter-manager',
+            }.contains(path) ||
+            method != 'POST' ||
+            expectedScope != null)) {
+      throw ArgumentError('ID tokens are only for verified registration.');
+    }
     final abort = Completer<void>();
     Future<http.Response> send(bool refresh) async {
-      final token = await _token(refresh: refresh);
+      final token = await _token(refresh: refresh, useIdToken: useIdToken);
       if (expectedUserId != null) {
         try {
           final part = token.split('.')[1];
