@@ -43,8 +43,6 @@ Resources:
         AllowAdminCreateUserOnly: false
       VerificationMessageTemplate:
         DefaultEmailOption: CONFIRM_WITH_CODE
-        EmailSubject: WarmRoute email verification code
-        EmailMessage: 'Enter this six-digit code in WarmRoute to verify your email address: {####}'
       UserAttributeUpdateSettings:
         AttributesRequireVerificationBeforeUpdate: [email]
       Policies:

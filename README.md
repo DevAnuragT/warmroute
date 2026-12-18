@@ -31,7 +31,7 @@ Choose **Create an account**, enter a name, email and a password of at least eig
 
 Volunteers who also manage a shelter can request `SHELTER_MANAGER` promotion from **Profile** (`POST /v1/access-requests/shelter-manager`). An existing coordinator opens **Approvals**, selects the assigned shelter, and approves (once the volunteer has no active `RESERVED`/`IN_TRANSIT` missions) or denies while preserving volunteer access. Coordinators remain provisioned separately.
 
-Deploy the updated SAM stack before publishing the client. The pilot uses Cognito's built-in email sender with a clear transactional verification template at zero extra cost (up to Cognito's built-in quota; inbox vs spam placement on shared Cognito sender domains depends on mailbox providers unless a custom verified domain via Amazon SES is configured). [API contract](docs/FOUNDATION_CONTRACT.md)
+Deploy the updated SAM stack before publishing the client. The pilot uses Cognito's default code email and sender. The verification screen includes spam-folder guidance. [API contract](docs/FOUNDATION_CONTRACT.md)
 
 ## Build and provision the pilot
 
