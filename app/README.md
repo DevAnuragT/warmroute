@@ -4,7 +4,7 @@ Android and web client for the South Delhi winter relief workspace.
 
 ## Run
 
-Install Flutter stable with Dart 3.11 or later. From `app/` run
+Install Flutter stable with Dart 3.11.5 or later. From `app/` run
 
 ```sh
 flutter pub get
@@ -18,8 +18,7 @@ Set the three shell variables to your pool ID, public app client ID and HTTPS AP
 Use `flutter devices` to select an Android device and replace `chrome` with its ID.
 For hosting, use the same defines with `flutter build web`. The API URL includes
 `/v1`. Values are public build configuration. Never include client secrets or AWS
-credentials. The Cognito app client must allow SRP and refresh tokens. Accounts
-must be provisioned and approved in the backend workspace. Password recovery
+credentials. The Cognito app client must allow SRP and refresh tokens. Verified users enroll as volunteers. Shelter managers require approval and coordinators are provisioned separately. Password recovery
 requires a verified recovery email and Cognito delivery configuration. Configure
 API CORS for the web origin and Authorization, Content-Type and Idempotency-Key.
 For web path-based hosting, route unknown paths to index.html if using a
@@ -39,7 +38,7 @@ non-hash URL strategy. Unconfigured builds show a setup screen.
 - Coordinator dashboard with Impact analytics (`F21`, filtered by item and UTC
   date window), inventory and directory management, donation forms, mission
   exceptions, physical returns, activity and the isolated Operations Lab.
-- Catalog and detail views refresh every ten seconds while foregrounded, with
+- Catalog and detail views use staggered foreground polling, with slower history refresh and
   a longer retry interval after errors. Authorized read snapshots are cached
   per `(org, workspace, role, user)` in secure storage (`F18`), cleared on
   sign-out, and mark offline/stale views `"Offline — read only"` with actions
@@ -52,8 +51,7 @@ non-hash URL strategy. Unconfigured builds show a setup screen.
 The client requires a configured backend. No operational data or credentials
 are embedded. Lab navigation is available to coordinators with the
 `labEnabled` entitlement. Live Cognito and deployed API behavior require
-environment-specific verification. MFA enrollment and advanced sign-in
-challenges are not implemented.
+environment-specific verification. Privileged users can enroll an authenticator in Profile and sign in with a TOTP code.
 
 ## Screen ownership
 
@@ -70,7 +68,7 @@ challenges are not implemented.
 
 ## Verification
 
-`flutter analyze`, `flutter test` (30 unit and widget tests covering durable retry
+`flutter analyze`, `flutter test` (45 unit and widget tests covering durable retry
 recovery, identity/scope guards, role routing, custody UI, Hindi localization,
 dark mode, Impact analytics, scoped offline read cache, QR handover
 verification, proximity map / external navigation, foreground alert banners,

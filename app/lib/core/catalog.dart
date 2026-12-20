@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../features/auth/session.dart';
@@ -9,7 +10,8 @@ class Snapshot {
   final List<Json> items;
   final DateTime updated;
   final bool stale;
-  Snapshot(this.items, {DateTime? updated, this.stale = false})
+  final ApiFailure? failure;
+  Snapshot(this.items, {DateTime? updated, this.stale = false, this.failure})
     : updated = updated ?? DateTime.now();
 }
 
@@ -17,8 +19,27 @@ class ResourceSnapshot {
   final Json data;
   final DateTime updated;
   final bool stale;
-  ResourceSnapshot(this.data, {DateTime? updated, this.stale = false})
-    : updated = updated ?? DateTime.now();
+  final ApiFailure? failure;
+  ResourceSnapshot(
+    this.data, {
+    DateTime? updated,
+    this.stale = false,
+    this.failure,
+  }) : updated = updated ?? DateTime.now();
+}
+
+// Stagger foreground clients. Historical lists change less often than custody.
+final _jitter = Random();
+Duration _pollDelay(String path, bool failed) {
+  final slow = path.startsWith('/events') || path.startsWith('/analytics');
+  final seconds = failed
+      ? 30
+      : slow
+      ? 45
+      : 10;
+  return Duration(
+    milliseconds: seconds * 1000 + _jitter.nextInt(seconds * 200),
+  );
 }
 
 // Poll only while a screen watches the provider and the app is foregrounded.
@@ -37,7 +58,7 @@ final catalogProvider = FutureProvider.autoDispose.family<Snapshot, String>((
   });
   Future<void> schedule() async {
     if (disposed) return;
-    timer = Timer(Duration(seconds: failed ? 30 : 10), () {
+    timer = Timer(_pollDelay(path, failed), () {
       if (disposed) return;
       final state = WidgetsBinding.instance.lifecycleState;
       if (state == null || state == AppLifecycleState.resumed) {
@@ -58,7 +79,12 @@ final catalogProvider = FutureProvider.autoDispose.family<Snapshot, String>((
     if (error.status != 0 && error.status < 500) rethrow;
     final cached = await cache?.loadList(path);
     if (cached != null) {
-      return Snapshot(cached.data, updated: cached.cachedAt, stale: true);
+      return Snapshot(
+        cached.data,
+        updated: cached.cachedAt,
+        stale: true,
+        failure: error,
+      );
     }
     rethrow;
   } finally {
@@ -79,7 +105,7 @@ final resourceProvider = FutureProvider.autoDispose
       });
       void schedule() {
         if (disposed) return;
-        timer = Timer(Duration(seconds: failed ? 30 : 10), () {
+        timer = Timer(_pollDelay(path, failed), () {
           if (disposed) return;
           final state = WidgetsBinding.instance.lifecycleState;
           if (state == null || state == AppLifecycleState.resumed) {
@@ -104,6 +130,7 @@ final resourceProvider = FutureProvider.autoDispose
             cached.data,
             updated: cached.cachedAt,
             stale: true,
+            failure: error,
           );
         }
         rethrow;

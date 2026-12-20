@@ -57,7 +57,10 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
     final s = ref.watch(preferencesProvider).strings;
     final path = _dashboardPath();
     final state = ref.watch(resourceProvider(path));
-    final snap = state.valueOrNull;
+    final error = state.error is ApiFailure ? state.error as ApiFailure : null;
+    final snap = error != null && error.status >= 400 && error.status < 500
+        ? null
+        : state.valueOrNull;
     final data = snap?.data;
     final offline = state.hasError || (snap?.stale ?? false);
     void refresh() => ref.invalidate(resourceProvider(path));
@@ -101,6 +104,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
         if (offline)
           ReadStatus(
             updated: snap?.updated,
+            failure: error ?? snap?.failure,
             busy: state.isLoading,
             refresh: refresh,
           ),
@@ -174,6 +178,32 @@ class _DashboardContent extends ConsumerWidget {
                   children: [
                     if (queue.isEmpty)
                       Text(s.t('No uncovered demand', 'कोई बकाया मांग नहीं')),
+                    for (final r in demands.where(
+                      (r) => r['reconcileStatus'] == 'PENDING',
+                    ))
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.warning_amber),
+                        title: Text(
+                          "${r['name']} · ${s.t('Reconciliation pending', 'मिलान लंबित')}",
+                        ),
+                        subtitle: Text(
+                          r['updatedAt'] == null
+                              ? s.t(
+                                  'Review pending demand',
+                                  'लंबित मांग की समीक्षा करें',
+                                )
+                              : _pendingAge(s, r['updatedAt']),
+                        ),
+                        trailing: TextButton(
+                          onPressed: offline
+                              ? null
+                              : () => context.go('/coordinator/shelters'),
+                          child: Text(
+                            s.t('Review / retry', 'समीक्षा / पुनः प्रयास'),
+                          ),
+                        ),
+                      ),
                     for (final r in queue.take(3))
                       ListTile(
                         contentPadding: EdgeInsets.zero,
@@ -708,8 +738,13 @@ class _DemandRow extends StatelessWidget {
         ),
         if (row['urgency'] != null)
           Text(
-            "${s.t('Urgency', 'प्राथमिकता')} · ${_status(s, row['urgency'])}"
-            "${row['reconcileStatus'] == 'PENDING' ? " · ${s.t('Reconciliation pending', 'मिलान लंबित')}" : ''}",
+            [
+              _count(row, 'uncoveredNeed') == 0
+                  ? s.t('Covered', 'मांग पूरी')
+                  : "${s.t('Urgency', 'प्राथमिकता')} · ${_status(s, row['urgency'])}",
+              if (row['reconcileStatus'] == 'PENDING')
+                s.t('Reconciliation pending', 'मिलान लंबित'),
+            ].join(' · '),
             style: TextStyle(color: mutedColor(context)),
           ),
         const SizedBox(height: 8),
@@ -753,6 +788,29 @@ class _ImpactAnalytics extends StatelessWidget {
     return _Section(
       title: s.impactAnalytics,
       children: [
+        if (analytics['truncated'] == true)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  StatusChip(
+                    s.t('Partial analytics', 'आंशिक विश्लेषण'),
+                    warning: true,
+                    icon: Icons.warning_amber,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    s.t(
+                      'The event history limit was reached. Some older activity is excluded from these figures. Select a shorter date range for a more complete view.',
+                      'घटना इतिहास की सीमा पूरी हुई। इन आँकड़ों में कुछ पुरानी गतिविधियाँ शामिल नहीं हैं। अधिक संपूर्ण दृश्य के लिए कम तिथि अवधि चुनें।',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         _Panel(
           children: [
             _Metrics(
@@ -948,6 +1006,10 @@ class EventTile extends ConsumerWidget {
         ? event['createdAt']?.toString()
         : '${localizations.formatCompactDate(date)} · ${TimeOfDay.fromDateTime(date).format(context)}';
     final action = switch (event['action']) {
+      'SHELTER_MANAGER_REQUEST_DECISION' => s.t(
+        'Shelter manager request reviewed',
+        'आश्रय प्रबंधक अनुरोध की समीक्षा हुई',
+      ),
       'DONATION_CREATED' => s.t('Donation recorded', 'दान दर्ज हुआ'),
       'CLAIM' => s.t('Reservation created', 'आरक्षण बनाया गया'),
       'CANCEL' => s.t('Reservation cancelled', 'आरक्षण रद्द हुआ'),
@@ -1003,7 +1065,9 @@ class EventTile extends ConsumerWidget {
         subtitle: Text(
           [
             ?timestamp,
-            if (quantity != null) "${s.t('Qty', 'मात्रा')} $quantity",
+            if (quantity != null &&
+                (quantity != 0 || (item != null && item != '')))
+              "${s.t('Qty', 'मात्रा')} $quantity",
             if (item != null && item != '') _itemName(s, item),
             if (detail?['notes'] case final String notes when notes.isNotEmpty)
               notes,
@@ -1184,4 +1248,19 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
       ],
     );
   }
+}
+
+String _pendingAge(AppStrings s, Object? raw) {
+  final timestamp = DateTime.tryParse(raw.toString());
+  if (timestamp == null) {
+    return s.t('Review pending demand', 'लंबित मांग की समीक्षा करें');
+  }
+  final minutes = DateTime.now()
+      .difference(timestamp)
+      .inMinutes
+      .clamp(0, 1 << 31);
+  return s.t(
+    'Last demand update ${minutes}m ago',
+    'अंतिम मांग अपडेट $minutes मिनट पहले',
+  );
 }

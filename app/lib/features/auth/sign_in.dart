@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:amplify_flutter/amplify_flutter.dart' show AuthSignInStep;
 import '../../app/night.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -111,6 +112,8 @@ class _SignInPageState extends ConsumerState<SignInPage> {
       );
     }
     final challenge = session.challenge != null;
+    final totp =
+        session.challenge == AuthSignInStep.confirmSignInWithTotpMfaCode.name;
     final busy = session.busy || resetting;
     return Scaffold(
       body: SafeArea(
@@ -157,6 +160,11 @@ class _SignInPageState extends ConsumerState<SignInPage> {
                                   'Use the verification code sent to your email.',
                                   'अपने ईमेल पर भेजा गया सत्यापन कोड उपयोग करें।',
                                 )
+                              : totp
+                              ? s.t(
+                                  'Open your authenticator app for the current code.',
+                                  'वर्तमान कोड के लिए प्रमाणक ऐप खोलें।',
+                                )
                               : s.signInSubtitle,
                         ),
                         const SizedBox(height: 24),
@@ -201,14 +209,19 @@ class _SignInPageState extends ConsumerState<SignInPage> {
                         if (!reset || codeSent) ...[
                           TextFormField(
                             controller: password,
+                            keyboardType: totp ? TextInputType.number : null,
                             obscureText: hidden,
                             autofillHints: [
-                              reset
+                              totp
+                                  ? AutofillHints.oneTimeCode
+                                  : reset
                                   ? AutofillHints.newPassword
                                   : AutofillHints.password,
                             ],
                             decoration: InputDecoration(
-                              labelText: challenge
+                              labelText: totp
+                                  ? s.t('Authenticator code', 'प्रमाणक कोड')
+                                  : challenge
                                   ? s.t('Challenge response', 'चुनौती उत्तर')
                                   : reset
                                   ? s.newPasswordLabel

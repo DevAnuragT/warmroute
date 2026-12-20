@@ -226,9 +226,16 @@ class _DemandPanel extends ConsumerWidget {
                     children: [
                       Text(item, style: theme.textTheme.titleMedium),
                       StatusChip(
-                        urgencyLabel,
-                        icon: Icons.flag_outlined,
-                        warning: demand['urgency'] == 'HIGH',
+                        uncovered == 0
+                            ? s.t('Covered', 'मांग पूरी')
+                            : urgencyLabel,
+                        icon: uncovered == 0
+                            ? Icons.check_circle_outline
+                            : Icons.flag_outlined,
+                        warning:
+                            demand['urgency'] == 'HIGH' &&
+                            uncovered is num &&
+                            uncovered > 0,
                       ),
                     ],
                   ),

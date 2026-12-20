@@ -117,15 +117,48 @@ class _OffersPageState extends ConsumerState<OffersPage> {
             ],
           ),
           path: '/offers${query.isEmpty ? '' : '?$query'}',
+          paginated: true,
           builder: (context, rows) {
             if (rows.isEmpty) {
-              return StatePanel(
-                icon: Icons.inventory_2_outlined,
-                title: s.t('No available missions', 'कोई मिशन उपलब्ध नहीं'),
-                text: s.t(
-                  'Check back as bundles and shelter needs change.',
-                  'बंडल और आश्रय आवश्यकताएँ बदलने पर पुनः जांचें।',
-                ),
+              final dashboard = ref.watch(resourceProvider('/dashboard'));
+              final data = dashboard.valueOrNull?.data;
+              final demands = (data?['demand'] as List? ?? const [])
+                  .whereType<Json>();
+              final covered =
+                  query.isEmpty &&
+                  data != null &&
+                  demands.isNotEmpty &&
+                  !dashboard.hasError &&
+                  dashboard.valueOrNull?.stale == false &&
+                  demands.every(
+                    (row) => (row['uncoveredNeed'] as num? ?? 0) == 0,
+                  );
+              return Column(
+                children: [
+                  StatePanel(
+                    icon: covered
+                        ? Icons.check_circle_outline
+                        : Icons.inventory_2_outlined,
+                    title: covered
+                        ? s.t('Network demand covered', 'नेटवर्क की मांग पूरी')
+                        : s.t('No available missions', 'कोई मिशन उपलब्ध नहीं'),
+                    text: covered
+                        ? s.t(
+                            'All reported needs are covered. New pickups will appear here when shelters need supplies.',
+                            'सभी दर्ज ज़रूरतों की व्यवस्था हो गई है। नई मांग आने पर पिकअप यहाँ दिखेंगे।',
+                          )
+                        : s.t(
+                            'No pickups match right now. Offers appear as bundles and shelter needs change.',
+                            'अभी कोई पिकअप उपलब्ध नहीं है। बंडल और आश्रय की मांग बदलने पर मिशन दिखेंगे।',
+                          ),
+                  ),
+                  TextButton(
+                    onPressed: () => context.go('/volunteer/map'),
+                    child: Text(
+                      s.t('See network status', 'नेटवर्क की स्थिति देखें'),
+                    ),
+                  ),
+                ],
               );
             }
             return LayoutBuilder(
@@ -160,7 +193,10 @@ class VolunteerSummary extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(resourceProvider('/dashboard'));
-    final snap = state.valueOrNull;
+    final error = state.error is ApiFailure ? state.error as ApiFailure : null;
+    final snap = error != null && error.status >= 400 && error.status < 500
+        ? null
+        : state.valueOrNull;
     final data = snap?.data;
     final offline = state.hasError || (snap?.stale ?? false);
     final s = ref.watch(preferencesProvider).strings;
@@ -178,6 +214,7 @@ class VolunteerSummary extends ConsumerWidget {
         if (offline)
           ReadStatus(
             updated: snap?.updated,
+            failure: error ?? snap?.failure,
             busy: state.isLoading,
             refresh: () => ref.invalidate(resourceProvider('/dashboard')),
           ),

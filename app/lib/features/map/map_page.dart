@@ -410,6 +410,7 @@ class _NetworkCanvasCard extends ConsumerStatefulWidget {
 class _NetworkCanvasCardState extends ConsumerState<_NetworkCanvasCard> {
   final TransformationController _transform = TransformationController();
   String? _selectedId;
+  String? _focusedId;
 
   @override
   void dispose() {
@@ -813,6 +814,7 @@ class _NetworkCanvasCardState extends ConsumerState<_NetworkCanvasCard> {
 
   Widget _marker(_MapPin pin, Offset anchor, Size size, AppStrings s) {
     final selected = pin.id == _selectedId;
+    final focused = pin.id == _focusedId;
     final width = math.min(size.width * .47, 144.0);
     final iconLeft = anchor.dx - 30;
     final labelLeft =
@@ -833,8 +835,17 @@ class _NetworkCanvasCardState extends ConsumerState<_NetworkCanvasCard> {
       child: Semantics(
         button: true,
         label: '${pin.title}, ${_quantityLabel(pin, s)}',
-        child: GestureDetector(
+        child: InkWell(
           onTap: () => _select(pin),
+          focusColor: pin.color.withValues(alpha: .22),
+          onFocusChange: (hasFocus) {
+            if (hasFocus) {
+              setState(() => _focusedId = pin.id);
+            } else if (_focusedId == pin.id) {
+              setState(() => _focusedId = null);
+            }
+          },
+          borderRadius: BorderRadius.circular(12),
           child: Stack(
             children: [
               Positioned(
@@ -850,8 +861,14 @@ class _NetworkCanvasCardState extends ConsumerState<_NetworkCanvasCard> {
                     color: midnight.withValues(alpha: .96),
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(
-                      color: pin.color.withValues(alpha: selected ? 1 : .65),
-                      width: selected ? 2 : 1,
+                      color: focused
+                          ? ivory
+                          : pin.color.withValues(alpha: selected ? 1 : .65),
+                      width: focused
+                          ? 3
+                          : selected
+                          ? 2
+                          : 1,
                     ),
                     boxShadow: [
                       BoxShadow(

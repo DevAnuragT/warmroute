@@ -107,7 +107,16 @@ class _MissionListState extends ConsumerState<MissionList> {
           ],
         ),
         CatalogView(
-          path: '/missions${item.isEmpty ? '' : '?itemType=$item'}',
+          path: Uri(
+            path: '/missions',
+            queryParameters: {
+              'bucket': history ? 'history' : 'active',
+              if (item.isNotEmpty) 'itemType': item,
+              if (exceptions) 'exceptions': 'true',
+            },
+          ).toString(),
+          paginated: true,
+          allowStaleNavigation: true,
           builder: (context, rows) {
             final assigned =
                 ref.read(sessionProvider).profile?['assignedShelterIds']
@@ -136,7 +145,12 @@ class _MissionListState extends ConsumerState<MissionList> {
                             ) ||
                             (m['pendingReceipts'] as List? ?? const []).any(
                               (s) => assigned.contains(s['shelterId']),
-                            ),
+                            ) ||
+                            (history &&
+                                (m['confirmedDeliveries'] as List? ?? const [])
+                                    .any(
+                                      (s) => assigned.contains(s['shelterId']),
+                                    )),
                       )
                       .toList()
                 : matching;
@@ -162,8 +176,8 @@ class _MissionListState extends ConsumerState<MissionList> {
                       )
                     : role == 'VOLUNTEER'
                     ? s.t(
-                        'Choose a pickup to start your first route.',
-                        'मार्ग शुरू करने के लिए पिकअप चुनें।',
+                        'When supplies match an uncovered shelter need, choose a pickup to begin.',
+                        'जब सामग्री आश्रय की अपूर्ण मांग से मिले, पिकअप चुनें।',
                       )
                     : s.t(
                         'New reservations will appear here automatically.',
@@ -237,7 +251,7 @@ class _MissionListState extends ConsumerState<MissionList> {
         if (role == 'VOLUNTEER')
           OutlinedButton(
             onPressed: () => context.go('/volunteer/home'),
-            child: Text(s.t('Browse missions', 'मिशन खोजें')),
+            child: Text(s.t('Browse available pickups', 'उपलब्ध पिकअप देखें')),
           ),
       ],
     );
@@ -260,7 +274,10 @@ class MissionDetail extends ConsumerWidget {
     final str = ref.watch(preferencesProvider).strings;
     final path = missionPath(id);
     final state = ref.watch(resourceProvider(path));
-    final snap = state.valueOrNull;
+    final error = state.error is ApiFailure ? state.error as ApiFailure : null;
+    final snap = error != null && error.status >= 400 && error.status < 500
+        ? null
+        : state.valueOrNull;
     final m = snap?.data;
     final offline = state.hasError || (snap?.stale ?? false);
     final valid = m != null && !offline && !state.isLoading;
@@ -333,13 +350,15 @@ class MissionDetail extends ConsumerWidget {
         if (offline)
           ReadStatus(
             updated: snap?.updated,
+            failure: error ?? snap?.failure,
             busy: state.isLoading,
             refresh: () => ref.invalidate(resourceProvider(path)),
           ),
         if (m == null && !state.hasError)
           const Center(child: CircularProgressIndicator()),
         if (m != null) ...[
-          if (m['planChange'] case final Json change)
+          if (m['planChange'] case final Json change
+              when m['status'] != 'COMPLETED' && m['status'] != 'CANCELLED')
             Card(
               color: const Color(0xfffff4e2),
               child: Theme(
@@ -533,10 +552,31 @@ class MissionDetail extends ConsumerWidget {
               ),
             ),
           const SizedBox(height: 12),
-          Text(
-            str.t('Current stops', 'वर्तमान पड़ाव'),
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
+          if (stops.isNotEmpty)
+            Text(
+              str.t('Current stops', 'वर्तमान पड़ाव'),
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+          if ((m['confirmedDeliveries'] as List? ?? const []).isNotEmpty)
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      str.t('Confirmed deliveries', 'पुष्ट वितरण'),
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    for (final delivery
+                        in (m['confirmedDeliveries'] as List).whereType<Json>())
+                      Text(
+                        "${location(delivery['shelterId'])} · ${delivery['quantity']} ${str.enumLabel(m['itemType'])}",
+                      ),
+                  ],
+                ),
+              ),
+            ),
           for (final s in stops)
             Card(
               child: Padding(
@@ -571,7 +611,7 @@ class MissionDetail extends ConsumerWidget {
                       ],
                     ),
                     Text(
-                      'Remaining ${s['remainingQty']} · Delivered ${s['deliveredQty']}',
+                      "${str.t('Remaining', 'शेष')} ${s['remainingQty']} · ${str.t('Delivered', 'वितरित')} ${s['deliveredQty']}",
                     ),
                     if (role == 'VOLUNTEER' &&
                         m['status'] == 'IN_TRANSIT' &&
@@ -584,7 +624,7 @@ class MissionDetail extends ConsumerWidget {
                             ? null
                             : () async {
                                 final res = await action(
-                                  'Request receipt',
+                                  str.requestReceipt,
                                   'receipts',
                                   base: {
                                     'stopId': s['stopId'],
@@ -593,7 +633,10 @@ class MissionDetail extends ConsumerWidget {
                                   fields: [
                                     FieldSpec(
                                       'proposedQty',
-                                      'Quantity handed over',
+                                      str.t(
+                                        'Quantity handed over',
+                                        'सौंपी गई मात्रा',
+                                      ),
                                       number: true,
                                       initial: '${s['remainingQty']}',
                                     ),
@@ -624,23 +667,39 @@ class MissionDetail extends ConsumerWidget {
             ),
           ExpansionTile(
             title: Text(str.t('Receipt history', 'रसीदों का इतिहास')),
+            initiallyExpanded:
+                role == 'SHELTER_MANAGER' || m['status'] == 'COMPLETED',
             children: [
               CatalogView(
                 path: '$path/receipts',
+                allowStaleNavigation: true,
                 builder: (context, rows) => rows.isEmpty
-                    ? const Text('No receipts recorded.')
+                    ? Text(
+                        str.t(
+                          'No receipts recorded.',
+                          'कोई रसीद दर्ज नहीं है।',
+                        ),
+                      )
                     : Column(
                         children: [
                           for (final r in rows)
-                            ListTile(
+                            ExpansionTile(
                               title: Text(
-                                '${label(r['status'])} · ${location(r['shelterId'])}',
+                                locationMeta(
+                                      r['shelterId'],
+                                    )?['name']?.toString() ??
+                                    r['shelterId'].toString(),
                               ),
                               subtitle: Text(
-                                'Proposed ${r['proposedQty']} · Actual ${r['actualQty'] ?? 'Pending'}'
-                                '${r['verificationMethod'] == null ? '' : ' · ${r['verificationMethod']}'}'
-                                ' · ${r['receiptId']}',
+                                "${str.enumLabel(r['status'])} · "
+                                "${str.t('Proposed', 'प्रस्तावित')} ${r['proposedQty']} · "
+                                "${str.t('Actual', 'वास्तविक')} ${r['actualQty'] ?? str.enumLabel('PENDING')}",
                               ),
+                              children: [
+                                if (r['verificationMethod'] != null)
+                                  Text(str.enumLabel(r['verificationMethod'])),
+                                SelectableText(r['receiptId'].toString()),
+                              ],
                             ),
                         ],
                       ),
@@ -670,11 +729,14 @@ class MissionDetail extends ConsumerWidget {
                           .where((r) => r['receiptId'] == p['receiptId'])
                           .isNotEmpty)
                         Text(
-                          'Proposed quantity · ${receipts.firstWhere((r) => r['receiptId'] == p['receiptId'])['proposedQty']}',
+                          '${str.t('Proposed quantity', 'प्रस्तावित मात्रा')} · ${receipts.firstWhere((r) => r['receiptId'] == p['receiptId'])['proposedQty']}',
                         ),
                       if (p['planVersion'] != plan)
-                        const StatusChip(
-                          'Plan changed · coordinator resolution required',
+                        StatusChip(
+                          str.t(
+                            'Plan changed · coordinator resolution required',
+                            'योजना बदली · समन्वयक समाधान आवश्यक',
+                          ),
                           warning: true,
                           icon: Icons.warning_amber,
                         ),
@@ -711,13 +773,19 @@ class MissionDetail extends ConsumerWidget {
                               ? null
                               : () async {
                                   final res = await action(
-                                    'Confirm physical receipt',
+                                    str.t(
+                                      'Confirm physical receipt',
+                                      'भौतिक प्राप्ति की पुष्टि करें',
+                                    ),
                                     'receipts/${Uri.encodeComponent(p['receiptId'].toString())}/confirm',
                                     base: {'planVersion': p['planVersion']},
                                     fields: [
-                                      const FieldSpec(
+                                      FieldSpec(
                                         'actualQty',
-                                        'Actual quantity received',
+                                        str.t(
+                                          'Actual quantity received',
+                                          'वास्तविक प्राप्त मात्रा',
+                                        ),
                                         number: true,
                                       ),
                                       FieldSpec(
@@ -746,11 +814,31 @@ class MissionDetail extends ConsumerWidget {
                                       doneMission['status'] == 'COMPLETED') {
                                     await showDeliveryThankYouDialog(
                                       context,
-                                      doneMission,
+                                      role == 'SHELTER_MANAGER'
+                                          ? {
+                                              ...doneMission,
+                                              'deliveredQty':
+                                                  res?['receipt']?['actualQty'],
+                                            }
+                                          : doneMission,
                                       str,
                                       receipt: res?['receipt'] is Json
                                           ? res!['receipt'] as Json
                                           : null,
+                                    );
+                                  }
+                                  if (context.mounted &&
+                                      role == 'SHELTER_MANAGER' &&
+                                      res?['receipt']?['status'] ==
+                                          'CONFIRMED') {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          "${str.t('Receipt confirmed', 'रसीद पुष्ट')} · "
+                                          "${res?['receipt']?['actualQty']} "
+                                          "${str.enumLabel(m['itemType'])}",
+                                        ),
+                                      ),
                                     );
                                   }
                                 },
@@ -762,21 +850,27 @@ class MissionDetail extends ConsumerWidget {
                               ? null
                               : () async {
                                   final res = await action(
-                                    'Resolve receipt',
+                                    str.t('Resolve receipt', 'रसीद का समाधान'),
                                     'resolve-receipt',
                                     base: {
                                       'receiptId': p['receiptId'],
                                       'expectedVersion': version,
                                     },
-                                    fields: const [
+                                    fields: [
                                       FieldSpec(
                                         'actualQty',
-                                        'Verified physical quantity',
+                                        str.t(
+                                          'Verified physical quantity',
+                                          'सत्यापित वास्तविक मात्रा',
+                                        ),
                                         number: true,
                                       ),
                                       FieldSpec(
                                         'reason',
-                                        'Reason for resolution',
+                                        str.t(
+                                          'Reason for resolution',
+                                          'समाधान का कारण',
+                                        ),
                                         multiline: true,
                                       ),
                                     ],
@@ -799,7 +893,12 @@ class MissionDetail extends ConsumerWidget {
                                     );
                                   }
                                 },
-                          child: const Text('Resolve verified handover'),
+                          child: Text(
+                            str.t(
+                              'Resolve verified handover',
+                              'सत्यापित हस्तांतरण का समाधान',
+                            ),
+                          ),
                         ),
                       if (role == 'SHELTER_MANAGER' &&
                           assigned.contains(p['shelterId']))
@@ -807,26 +906,37 @@ class MissionDetail extends ConsumerWidget {
                           onPressed: !valid
                               ? null
                               : () => action(
-                                  'Report discrepancy',
+                                  str.t(
+                                    'Report discrepancy',
+                                    'विसंगति रिपोर्ट करें',
+                                  ),
                                   'exceptions',
                                   base: {
                                     'type': 'RECEIPT_DISCREPANCY',
                                     'receiptId': p['receiptId'],
                                   },
-                                  fields: const [
+                                  fields: [
                                     FieldSpec(
                                       'actualQty',
-                                      'Observed quantity',
+                                      str.t(
+                                        'Observed quantity',
+                                        'देखी गई मात्रा',
+                                      ),
                                       number: true,
                                     ),
                                     FieldSpec(
                                       'notes',
-                                      'Describe the handover',
+                                      str.t(
+                                        'Describe the handover',
+                                        'हस्तांतरण का विवरण दें',
+                                      ),
                                       multiline: true,
                                     ),
                                   ],
                                 ),
-                          child: const Text('Report discrepancy'),
+                          child: Text(
+                            str.t('Report discrepancy', 'विसंगति रिपोर्ट करें'),
+                          ),
                         ),
                     ],
                   ),

@@ -24,6 +24,9 @@ class AppStrings {
     'DELIVERED': 'वितरित',
     'PENDING': 'लंबित',
     'CONFIRMED': 'पुष्ट',
+    'RESOLVED': 'सुलझी',
+    'QR': 'क्यूआर',
+    'MANUAL': 'मैनुअल',
     'READY': 'तैयार',
     'CLAIMED': 'आरक्षित',
     'PLAN_UPDATED': 'योजना अद्यतन',
@@ -95,9 +98,6 @@ class AppStrings {
     'Your approved workspace membership.',
     'आपकी स्वीकृत कार्यक्षेत्र सदस्यता।',
   );
-  String get pendingRequests => t('Pending requests', 'लंबित अनुरोध');
-  String get noPendingRequests =>
-      t('No pending requests.', 'कोई लंबित अनुरोध नहीं।');
   String get preferences => t('Preferences', 'प्राथमिकताएँ');
   String get languageLabel => t('Language', 'भाषा');
   String get appearanceLabel => t('Appearance', 'रूप');

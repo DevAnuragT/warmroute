@@ -6,6 +6,7 @@ import '../../app/theme.dart';
 import '../../core/pending_provider.dart';
 import '../../core/preferences.dart';
 import '../auth/session.dart';
+import '../auth/authenticator.dart';
 
 class ProfilePage extends ConsumerWidget {
   const ProfilePage({super.key});
@@ -62,6 +63,8 @@ class ProfilePage extends ConsumerWidget {
             ),
           ),
         ),
+        if (session.role == 'COORDINATOR' || session.role == 'SHELTER_MANAGER')
+          const AuthenticatorSetup(),
         if (session.role == 'VOLUNTEER') ...[
           const SizedBox(height: 16),
           Card(
@@ -188,10 +191,6 @@ class ProfilePage extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 16),
-        Text(
-          s.pendingRequests,
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-        ),
         ref
             .watch(pendingListProvider)
             .when(
@@ -200,9 +199,14 @@ class ProfilePage extends ConsumerWidget {
                 '${s.t('Unable to read secure retry storage.', 'सुरक्षित रीट्राई संग्रह पढ़ने में असमर्थ।')} $e',
               ),
               data: (entries) => entries.isEmpty
-                  ? Text(s.noPendingRequests)
+                  ? const SizedBox.shrink()
                   : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        Text(
+                          s.t('Actions to retry', 'दोबारा प्रयास करें'),
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
                         for (final entry in entries)
                           Card(
                             child: ListTile(

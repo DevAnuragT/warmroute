@@ -78,7 +78,7 @@ ThemeData _theme(bool dark) {
     iconButtonTheme: IconButtonThemeData(
       style: IconButton.styleFrom(
         iconSize: 19,
-        minimumSize: const Size.square(44),
+        minimumSize: const Size.square(48),
       ),
     ),
     textTheme: TextTheme(
@@ -96,7 +96,8 @@ ThemeData _theme(bool dark) {
     segmentedButtonTheme: SegmentedButtonThemeData(
       style: SegmentedButton.styleFrom(
         shape: corner,
-        minimumSize: const Size(44, 38),
+        minimumSize: const Size(48, 48),
+        tapTargetSize: MaterialTapTargetSize.padded,
         visualDensity: VisualDensity.standard,
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         selectedBackgroundColor: primary,

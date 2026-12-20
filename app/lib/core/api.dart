@@ -143,12 +143,21 @@ class ApiClient {
           throw TimeoutException('Request expired');
         },
       );
-      final decoded = response.body.isEmpty
-          ? <String, dynamic>{}
-          : jsonDecode(response.body);
-      final data = decoded is Map<String, dynamic>
-          ? decoded
-          : <String, dynamic>{};
+      Json data = {};
+      if (response.body.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(response.body);
+          if (decoded is Json) data = decoded;
+        } on FormatException {
+          if (response.statusCode >= 200 && response.statusCode < 300) {
+            throw const ApiFailure(
+              502,
+              'INVALID_RESPONSE',
+              'The service returned an invalid response.',
+            );
+          }
+        }
+      }
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw ApiFailure(
           response.statusCode,

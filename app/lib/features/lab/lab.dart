@@ -28,6 +28,8 @@ class LabPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final strings = ref.watch(preferencesProvider).strings;
+    final budget = ref.watch(resourceProvider('/lab/budget')).valueOrNull?.data;
+    final remaining = budget?['remaining'] as int?;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -83,22 +85,24 @@ class LabPage extends ConsumerWidget {
                       backgroundColor: amberGlow,
                       foregroundColor: midnight,
                     ),
-                    onPressed: () async {
-                      final result = await runAction(
-                        context,
-                        ref,
-                        title: strings.t(
-                          'Create isolated run',
-                          'अलग डेमो बनाएँ',
-                        ),
-                        path: '/lab/runs',
-                      );
-                      if (result != null && context.mounted) {
-                        context.go(
-                          '/coordinator/lab/${Uri.encodeComponent(result['runId'].toString())}',
-                        );
-                      }
-                    },
+                    onPressed: remaining == 0
+                        ? null
+                        : () async {
+                            final result = await runAction(
+                              context,
+                              ref,
+                              title: strings.t(
+                                'Create isolated run',
+                                'अलग डेमो बनाएँ',
+                              ),
+                              path: '/lab/runs',
+                            );
+                            if (result != null && context.mounted) {
+                              context.go(
+                                '/coordinator/lab/${Uri.encodeComponent(result['runId'].toString())}',
+                              );
+                            }
+                          },
                     child: Text(strings.t('Create run', 'डेमो बनाएँ')),
                   ),
                 ],
@@ -107,6 +111,14 @@ class LabPage extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 14),
+        if (remaining != null)
+          Text(
+            strings.t(
+              '$remaining of ${budget?['limit']} runs left · rolling hour',
+              'पिछले घंटे के आधार पर ${budget?['limit']} में से $remaining डेमो शेष',
+            ),
+          ),
+        const SizedBox(height: 8),
         _DemoJourney(strings),
       ],
     );
@@ -140,14 +152,29 @@ class _LabRunPageState extends ConsumerState<LabRunPage> {
       );
     }
 
-    final next = switch (stage) {
-      'READY' => 'RACE',
-      'CLAIMED' => 'PICKUP',
-      'IN_TRANSIT' => 'REDUCE_DEMAND',
-      'PLAN_UPDATED' => 'ACKNOWLEDGE',
-      'ACKNOWLEDGED' => 'DELIVER',
-      _ => null,
-    };
+    final verdict = d?['raceVerdict'];
+    final blocked = verdict == 'FAILED' || verdict == 'INCOMPLETE';
+    final retryRace =
+        stage == 'CLAIMED' &&
+        verdict == null &&
+        (d?['raceAttempts'] as List? ?? const []).isEmpty;
+    final deliveries = ((d?['events'] as List?) ?? const [])
+        .whereType<Json>()
+        .where((e) => e['action'] == 'RECEIPT_CONFIRMED')
+        .toList()
+        .reversed;
+    final next = blocked
+        ? null
+        : retryRace
+        ? 'RACE'
+        : switch (stage) {
+            'READY' => 'RACE',
+            'CLAIMED' => 'PICKUP',
+            'IN_TRANSIT' => 'REDUCE_DEMAND',
+            'PLAN_UPDATED' => 'ACKNOWLEDGE',
+            'ACKNOWLEDGED' => 'DELIVER',
+            _ => null,
+          };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -174,34 +201,52 @@ class _LabRunPageState extends ConsumerState<LabRunPage> {
         if (d == null && !state.hasError)
           const Center(child: CircularProgressIndicator()),
         if (d != null) ...[
-          Text(switch (stage) {
-            'READY' => strings.t(
-              'Ready to reserve a bundle',
-              'बंडल आरक्षण के लिए तैयार',
-            ),
-            'CLAIMED' => strings.t(
-              'One reservation confirmed',
-              'एक आरक्षण की पुष्टि हुई',
-            ),
-            'IN_TRANSIT' => strings.t(
-              'Cargo in transit',
-              'सामग्री रास्ते में है',
-            ),
-            'RECONCILING' => strings.t(
-              'Updating the delivery plan…',
-              'वितरण योजना बदल रही है…',
-            ),
-            'PLAN_UPDATED' => strings.t(
-              'New route ready for review',
-              'नया मार्ग समीक्षा के लिए तैयार',
-            ),
-            'ACKNOWLEDGED' => strings.t('Route accepted', 'मार्ग स्वीकार हुआ'),
-            'COMPLETE' => strings.t(
-              'Both deliveries confirmed',
-              'दोनों वितरण की पुष्टि हुई',
-            ),
-            _ => strings.t('Checking run', 'डेमो की जाँच जारी है'),
-          }, style: Theme.of(context).textTheme.titleLarge),
+          Text(
+            blocked
+                ? (verdict == 'FAILED'
+                      ? strings.t('Integrity check failed', 'मिलान जाँच असफल')
+                      : strings.t(
+                          'Incomplete race · start a new run',
+                          'अधूरी जाँच · नया डेमो बनाएँ',
+                        ))
+                : retryRace
+                ? strings.t(
+                    'Resume interrupted claim check',
+                    'अधूरी जाँच फिर शुरू करें',
+                  )
+                : switch (stage) {
+                    'READY' => strings.t(
+                      'Ready to reserve a bundle',
+                      'बंडल आरक्षण के लिए तैयार',
+                    ),
+                    'CLAIMED' => strings.t(
+                      'One reservation confirmed',
+                      'एक आरक्षण की पुष्टि हुई',
+                    ),
+                    'IN_TRANSIT' => strings.t(
+                      'Cargo in transit',
+                      'सामग्री रास्ते में है',
+                    ),
+                    'RECONCILING' => strings.t(
+                      'Updating the delivery plan…',
+                      'वितरण योजना बदल रही है…',
+                    ),
+                    'PLAN_UPDATED' => strings.t(
+                      'New route ready for review',
+                      'नया मार्ग समीक्षा के लिए तैयार',
+                    ),
+                    'ACKNOWLEDGED' => strings.t(
+                      'Route accepted',
+                      'मार्ग स्वीकार हुआ',
+                    ),
+                    'COMPLETE' => strings.t(
+                      'Both deliveries confirmed',
+                      'दोनों वितरण की पुष्टि हुई',
+                    ),
+                    _ => strings.t('Checking run', 'डेमो की जाँच जारी है'),
+                  },
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
           const SizedBox(height: 10),
           LinearProgressIndicator(
             value: stage == 'RECONCILING'
@@ -223,6 +268,13 @@ class _LabRunPageState extends ConsumerState<LabRunPage> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (stage == 'READY') _RacePreview(strings),
+                  if (verdict == 'PASSED')
+                    Text(
+                      strings.t(
+                        'Verified · one winner, all other claims declined',
+                        'सत्यापित · एक आरक्षण, बाकी अस्वीकृत',
+                      ),
+                    ),
                   if ((d['raceAttempts'] as List? ?? const []).isNotEmpty)
                     ClaimResults(
                       attempts: (d['raceAttempts'] as List)
@@ -280,6 +332,24 @@ class _LabRunPageState extends ConsumerState<LabRunPage> {
                 children: [
                   if (d['mission'] is Json) ...[
                     const SizedBox(height: 10),
+                    if (stage == 'COMPLETE')
+                      for (final delivery in deliveries)
+                        ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(Icons.check_circle_outline),
+                          title: Text(switch (delivery['shelterId']) {
+                            'aiims-demo' => 'AIIMS',
+                            'safdarjung-demo' => 'Safdarjung',
+                            _ => strings.t('Shelter', 'आश्रय'),
+                          }),
+                          trailing: Text(
+                            strings.t(
+                              "${delivery['quantity']} blankets",
+                              "${delivery['quantity']} कंबल",
+                            ),
+                          ),
+                        ),
                     Redistribution(
                       mission: d['mission'] as Json,
                       strings: strings,

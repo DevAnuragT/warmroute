@@ -35,7 +35,7 @@ class SessionController extends ChangeNotifier {
   DateTime? resendAvailableAt;
   String? _confirmationPassword;
   bool get hasConfirmationPassword => _confirmationPassword != null;
-  static const _confirmationKey = 'warmroute.signup.v1';
+  static const _signupDraftSlot = 'warmroute.signup.v1';
   String get role => profile?['role']?.toString() ?? '';
   void _changed() => notifyListeners();
 
@@ -166,7 +166,11 @@ class SessionController extends ChangeNotifier {
         await _beginConfirmation(email, password, codeSent: false);
       } else {
         challenge = result.nextStep.signInStep.name;
-        message = 'Complete the sign-in challenge to continue.';
+        message =
+            result.nextStep.signInStep ==
+                AuthSignInStep.confirmSignInWithTotpMfaCode
+            ? null
+            : 'Complete the sign-in challenge to continue.';
       }
     } on AuthException catch (e) {
       message = e.message;
@@ -180,7 +184,7 @@ class SessionController extends ChangeNotifier {
 
   Future<void> _restoreConfirmation() async {
     try {
-      final raw = await _cacheStore.read(_confirmationKey);
+      final raw = await _cacheStore.read(_signupDraftSlot);
       if (raw == null) return;
       final saved = jsonDecode(raw) as Json;
       confirmationEmail = saved['email'] as String?;
@@ -193,7 +197,7 @@ class SessionController extends ChangeNotifier {
   Future<void> _saveConfirmation() async {
     try {
       await _cacheStore.write(
-        _confirmationKey,
+        _signupDraftSlot,
         jsonEncode({
           'email': confirmationEmail,
           'resendAt': resendAvailableAt?.toIso8601String(),
@@ -223,7 +227,7 @@ class SessionController extends ChangeNotifier {
     _confirmationPassword = null;
     message = null;
     try {
-      await _cacheStore.delete(_confirmationKey);
+      await _cacheStore.delete(_signupDraftSlot);
     } catch (_) {}
     _changed();
   }
