@@ -334,6 +334,16 @@ func createTables(t *testing.T, ctx context.Context, client *dynamodb.Client) ma
 				{AttributeName: aws.String("sk"), KeyType: types.KeyTypeRange},
 			},
 		}
+		if table == repository.Missions {
+			for _, suffix := range []string{"Status", "Volunteer"} {
+				pk, sk := "by"+suffix+"Pk", "by"+suffix+"Sk"
+				input.AttributeDefinitions = append(input.AttributeDefinitions, types.AttributeDefinition{AttributeName: &pk, AttributeType: types.ScalarAttributeTypeS}, types.AttributeDefinition{AttributeName: &sk, AttributeType: types.ScalarAttributeTypeS})
+				input.GlobalSecondaryIndexes = append(input.GlobalSecondaryIndexes, types.GlobalSecondaryIndex{
+					IndexName: aws.String("By" + suffix), KeySchema: []types.KeySchemaElement{{AttributeName: &pk, KeyType: types.KeyTypeHash}, {AttributeName: &sk, KeyType: types.KeyTypeRange}},
+					Projection: &types.Projection{ProjectionType: types.ProjectionTypeAll},
+				})
+			}
+		}
 		if table == repository.Demands {
 			input.StreamSpecification = &types.StreamSpecification{StreamEnabled: aws.Bool(true), StreamViewType: types.StreamViewTypeNewAndOldImages}
 		}

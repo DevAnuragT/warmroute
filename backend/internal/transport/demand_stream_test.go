@@ -70,7 +70,7 @@ func TestWorkerDispatchesStreamAndScheduleEvents(t *testing.T) {
 	w := Worker{
 		Scope:  "south-delhi#demo",
 		Stream: DemandStream{Engine: demand},
-		Expiry: expiry,
+		Expiry: expiry, Query: demandFixture{},
 	}
 
 	rawSchedule := []byte(`{"id":"evt-123","source":"aws.events","detail-type":"Scheduled Event","time":"2026-12-17T12:30:00Z"}`)
@@ -103,5 +103,37 @@ func TestWorkerDispatchesStreamAndScheduleEvents(t *testing.T) {
 	}
 	if _, err := w.Handle(context.Background(), rawStream); err != nil || !slices.Equal(demand.calls, []string{"aiims"}) {
 		t.Fatalf("unexpected stream dispatch: calls=%v err=%v", demand.calls, err)
+	}
+}
+
+type demandFixture []domain.Demand
+
+func (d demandFixture) QueryPage(_ context.Context, t repository.Table, pk, after string, _ int32, dst any) (string, error) {
+	if t != repository.Demands || pk != "south-delhi#demo" {
+		return "", errors.New("unexpected partition")
+	}
+	rows := dst.(*[]domain.Demand)
+	if after == "" && len(d) > 1 {
+		*rows = d[:1]
+		return "a", nil
+	}
+	if after != "" {
+		d = d[1:]
+	}
+	*rows = d
+	return "", nil
+}
+func TestRecoveryContinuesAfterError(t *testing.T) {
+	d := &tracksDemand{}
+	e := &tracksExpiry{}
+	w := Worker{Scope: "south-delhi#demo", Stream: DemandStream{Engine: d}, Expiry: e, Query: demandFixture{
+		{ShelterID: "failed", ReconcileStatus: domain.Pending},
+		{ShelterID: "covered", ReconcileStatus: domain.Ready},
+		{ShelterID: "excess", Committed: 1, ReconcileStatus: domain.Ready},
+	}}
+	_, err := w.Handle(t.Context(), []byte(`{"source":"aws.events"}`))
+	slices.Sort(d.calls)
+	if err == nil || !slices.Equal(d.calls, []string{"excess", "failed"}) || len(e.scopes) != 1 {
+		t.Fatalf("calls %v expiry %v err %v", d.calls, e.scopes, err)
 	}
 }

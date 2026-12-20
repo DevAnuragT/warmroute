@@ -26,6 +26,7 @@ type Snapshot struct {
 	Mission       *domain.Mission     `json:"mission,omitempty"`
 	Events        []browse.Event      `json:"events"`
 	Integrity     Integrity           `json:"integrity"`
+	RaceVerdict   string              `json:"raceVerdict,omitempty"`
 	RaceAttempts  []Attempt           `json:"raceAttempts,omitempty"`
 	ReplayMatched *bool               `json:"replayMatched,omitempty"`
 }
@@ -57,6 +58,7 @@ func (s Service) Get(ctx context.Context, actor domain.Actor, runID string) (Sna
 		}
 		if action == "RACE" {
 			snapshot.RaceAttempts = evidence.Attempts
+			snapshot.RaceVerdict = raceVerdict(evidence.Attempts, snapshot)
 		} else {
 			snapshot.ReplayMatched = evidence.ReplayMatched
 		}
@@ -155,4 +157,39 @@ func labStage(m domain.Mission, demand domain.Demand) string {
 	default:
 		return "READY"
 	}
+}
+
+// An accepted action is not proof of exclusivity. Distinguish a broken
+// invariant from a race that did not produce enough evidence.
+func raceVerdict(attempts []Attempt, snapshot Snapshot) string {
+	i := snapshot.Integrity
+	if !i.BatchConserved || !i.CargoConserved || !i.CommitmentsConserved {
+		return "FAILED"
+	}
+	wins := 0
+	seen := map[string]bool{}
+	incomplete := len(attempts) < 2
+	for _, a := range attempts {
+		if a.Actor == "" || seen[a.Actor] {
+			incomplete = true
+		}
+		seen[a.Actor] = true
+		switch {
+		case a.StatusCode == 201:
+			wins++
+			if snapshot.Mission == nil || snapshot.Mission.VolunteerID != a.Actor {
+				return "FAILED"
+			}
+		case a.StatusCode == 409 && a.Code == "BUNDLE_TAKEN":
+		default:
+			incomplete = true
+		}
+	}
+	if wins > 1 {
+		return "FAILED"
+	}
+	if incomplete || wins != 1 {
+		return "INCOMPLETE"
+	}
+	return "PASSED"
 }

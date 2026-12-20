@@ -30,12 +30,13 @@ func (e Engine) Run(ctx context.Context, scope, shelterID, itemType, correlation
 	}
 	// A busy partition must not occupy a worker indefinitely. A retry can
 	// continue directly from the last successful mission transaction.
+	var plan selection
 	for steps, failures := 0, 0; steps < 100; steps++ {
 		if err = ctx.Err(); err != nil {
 			return d, err
 		}
 		var done bool
-		d, done, err = e.step(ctx, scope, shelterID, itemType, correlationID)
+		d, done, err = e.step(ctx, scope, shelterID, itemType, correlationID, &plan)
 		if err != nil {
 			if !retry(ctx, err, failures) {
 				return d, err
@@ -51,7 +52,17 @@ func (e Engine) Run(ctx context.Context, scope, shelterID, itemType, correlation
 	return d, repository.ErrContention
 }
 
-func (e Engine) step(ctx context.Context, scope, shelterID, itemType, correlationID string) (domain.Demand, bool, error) {
+// This cache is local to one invocation. Every source commitment
+// mutation advances the demand version. Only reuse a verified ordered
+// suffix across this worker's own successful conditional commits.
+type selection struct {
+	version      int64
+	remaining    []domain.Commitment
+	transit      bool
+	knownTransit int
+}
+
+func (e Engine) step(ctx context.Context, scope, shelterID, itemType, correlationID string, plan *selection) (domain.Demand, bool, error) {
 	var d domain.Demand
 	dk := key(repository.Demands, scope, shelterID+"#"+itemType)
 	if err := e.Store.Get(ctx, dk, &d); err != nil {
@@ -84,21 +95,27 @@ func (e Engine) step(ctx context.Context, scope, shelterID, itemType, correlatio
 	}
 
 	partition := scope + "#" + dk.SK
-	rows, err := readAll[domain.Commitment](ctx, e.Query, repository.Commitments, partition)
-	if err != nil {
-		return d, false, err
-	}
-	// Every allocation mutation advances this demand's version. The CAS on
-	// that version protects the partition sum even across multiple pages.
-	left := d.Committed
-	for _, c := range rows {
-		if !domain.ValidID(c.MissionID) || c.Version < 1 || c.PlanVersion < 1 || c.RemainingQty <= 0 || c.RemainingQty > left {
+	rows := plan.remaining
+	if plan.version != d.Version || excess <= 0 {
+		*plan = selection{}
+		var err error
+		rows, err = readAll[domain.Commitment](ctx, e.Query, repository.Commitments, partition)
+		if err != nil {
+			return d, false, err
+		}
+		// Every allocation mutation advances this demand's version. The CAS on
+		// that version protects the partition sum even across multiple pages.
+		left := d.Committed
+		for _, c := range rows {
+			if !domain.ValidID(c.MissionID) || c.Version < 1 || c.PlanVersion < 1 || c.RemainingQty <= 0 || c.RemainingQty > left {
+				return d, false, repository.ErrConflict
+			}
+			left -= c.RemainingQty
+		}
+		if left != 0 {
 			return d, false, repository.ErrConflict
 		}
-		left -= c.RemainingQty
-	}
-	if left != 0 {
-		return d, false, repository.ErrConflict
+		slices.SortFunc(rows, func(a, b domain.Commitment) int { return cmp.Compare(a.MissionID, b.MissionID) })
 	}
 	if excess <= 0 {
 		d.ReconcileStatus = domain.Ready
@@ -106,7 +123,7 @@ func (e Engine) step(ctx context.Context, scope, shelterID, itemType, correlatio
 		return d, true, e.Store.Transact(ctx, []repository.Write{guard, replace(dk, d, d.Version-1)})
 	}
 
-	m, c, err := e.selectMission(ctx, scope, d, rows)
+	m, c, err := e.selectMission(ctx, scope, d, rows, plan.transit, plan.knownTransit)
 	if err != nil {
 		return d, false, err
 	}
@@ -139,32 +156,57 @@ func (e Engine) step(ctx context.Context, scope, shelterID, itemType, correlatio
 	audit.EventID, audit.Action, audit.Actor = rand.Text(), action, "RECONCILER"
 	audit.CorrelationID, audit.CreatedAt, audit.ShelterID = correlationID, now, shelterID
 	writes := append(change.Writes, create(key(repository.InventoryEvents, scope, now+"#"+audit.EventID), audit))
-	return d, false, e.Store.Transact(ctx, writes)
+	if err = e.Store.Transact(ctx, writes); err == nil && d.Committed > d.OutstandingNeed {
+		// Still over capacity implies the entire selected commitment was removed.
+		idx := slices.IndexFunc(rows, func(r domain.Commitment) bool { return r.MissionID == c.MissionID })
+		if idx == 0 {
+			rows = rows[1:]
+		} else {
+			rows = slices.Delete(rows, idx, idx+1)
+		}
+		*plan = selection{version: d.Version, remaining: rows, transit: m.Status == domain.InTransit, knownTransit: idx}
+	}
+	return d, false, err
 }
 
-func (e Engine) selectMission(ctx context.Context, scope string, d domain.Demand, rows []domain.Commitment) (domain.Mission, domain.Commitment, error) {
-	slices.SortFunc(rows, func(a, b domain.Commitment) int { return cmp.Compare(a.MissionID, b.MissionID) })
+// Once every remaining mission is in transit, it cannot become reserved
+// again. Read the selected mission afresh, even when its identity is cached.
+func (e Engine) selectMission(ctx context.Context, scope string, d domain.Demand, rows []domain.Commitment, transitOnly bool, knownTransit int) (domain.Mission, domain.Commitment, error) {
 	var first domain.Mission
 	var selected domain.Commitment
-	for _, c := range rows {
-		var m domain.Mission
-		err := e.Store.Get(ctx, key(repository.Missions, scope, c.MissionID), &m)
+	if transitOnly && len(rows) > 0 {
+		rows = rows[:1]
+	}
+	// Already verified transit IDs precede the last cancelled reservation.
+	// A pending source cannot be picked up. Revisit only the first transit
+	// candidate if no more reservations remain in the unchecked suffix.
+	if knownTransit > 0 {
+		rows = append([]domain.Commitment{rows[0]}, rows[knownTransit:]...)
+	}
+	for batch := range slices.Chunk(rows, 50) {
+		ids := make([]string, len(batch))
+		for i, c := range batch {
+			ids[i] = c.MissionID
+		}
+		missions, err := repository.ReadMissions(ctx, e.Store, scope, ids)
 		if err != nil {
 			return first, selected, err
 		}
-		i := stopIndex(m, d.ShelterID)
-		if m.MissionID != c.MissionID || m.ItemType != d.ItemType || m.Version < 1 ||
-			c.PlanVersion > m.PlanVersion || i < 0 || m.Stops[i].RemainingQty != c.RemainingQty {
-			return first, selected, repository.ErrConflict
-		}
-		if m.Status == domain.Reserved {
-			return m, c, nil
-		}
-		if !validTransit(m) {
-			return first, selected, repository.ErrConflict
-		}
-		if first.MissionID == "" {
-			first, selected = m, c
+		for _, c := range batch {
+			m := missions[c.MissionID]
+			i := stopIndex(m, d.ShelterID)
+			if m.MissionID != c.MissionID || m.ItemType != d.ItemType || m.Version < 1 || c.PlanVersion > m.PlanVersion || i < 0 || m.Stops[i].RemainingQty != c.RemainingQty {
+				return first, selected, repository.ErrConflict
+			}
+			if m.Status == domain.Reserved {
+				return m, c, nil
+			}
+			if !validTransit(m) {
+				return first, selected, repository.ErrConflict
+			}
+			if first.MissionID == "" {
+				first, selected = m, c
+			}
 		}
 	}
 	if first.MissionID == "" {

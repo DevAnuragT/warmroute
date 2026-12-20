@@ -35,14 +35,17 @@ func (r Reads) Mission(ctx context.Context, actor domain.Actor, missionID string
 	if err := r.Store.Get(ctx, repository.Key{Table: repository.Missions, PK: actor.Scope, SK: missionID}, &mission); err != nil {
 		return MissionView{}, err
 	}
-	if !canReadMission(actor, mission) {
-		return MissionView{}, repository.ErrNotFound
+	if err := r.authorize(ctx, actor, &mission); err != nil {
+		return MissionView{}, err
 	}
 	view := MissionView{Mission: mission.For(actor)}
 	for _, pending := range view.PendingReceipts {
 		var receipt domain.Receipt
 		if err := r.Store.Get(ctx, receiptPartition(actor.Scope, missionID, pending.ReceiptID), &receipt); err != nil {
 			return MissionView{}, err
+		}
+		if receipt.ShelterID != pending.ShelterID || receipt.ReceiptID != pending.ReceiptID {
+			return MissionView{}, repository.ErrNotFound
 		}
 		view.Receipts = append(view.Receipts, receipt.Public())
 	}
@@ -71,6 +74,9 @@ func (r Reads) missionLocations(ctx context.Context, scope string, view *Mission
 	}
 	for _, receipt := range view.PendingReceipts {
 		ids = append(ids, receipt.ShelterID)
+	}
+	for _, delivery := range view.ConfirmedDeliveries {
+		ids = append(ids, delivery.ShelterID)
 	}
 	if view.PlanChange != nil {
 		for _, stop := range view.PlanChange.PreviousStops {
@@ -104,8 +110,8 @@ func (r Reads) Receipts(ctx context.Context, actor domain.Actor, missionID strin
 	if err := r.Store.Get(ctx, missionKey(actor.Scope, missionID), &mission); err != nil {
 		return Page[domain.Receipt]{}, err
 	}
-	if !canReadMission(actor, mission) {
-		return Page[domain.Receipt]{}, repository.ErrNotFound
+	if err := r.authorize(ctx, actor, &mission); err != nil {
+		return Page[domain.Receipt]{}, err
 	}
 	page, err := parsePage(actor, "GET /v1/missions/"+missionID+"/receipts", query)
 	if err != nil {
@@ -124,19 +130,27 @@ func (r Reads) missions(ctx context.Context, actor domain.Actor, page pageReques
 	if !validItem(query["itemType"]) {
 		return Page[domain.Mission]{}, badQuery("Provide a supported item type.")
 	}
-	missions, err := readBounded[domain.Mission](ctx, r.Query, repository.Missions, actor.Scope, 2500)
-	if err != nil {
-		return Page[domain.Mission]{}, err
+	if !slices.Contains([]string{"", "active", "history"}, query["bucket"]) ||
+		!slices.Contains([]string{"", "true", "false"}, query["exceptions"]) ||
+		!slices.Contains([]string{"", domain.Reserved, domain.InTransit, domain.Cancelled, domain.Completed}, query["status"]) {
+		return Page[domain.Mission]{}, badQuery("Provide a supported mission status, bucket and exception filter.")
 	}
-	missions = slices.DeleteFunc(missions, func(m domain.Mission) bool {
-		return !canReadMission(actor, m) || query["status"] != "" && query["status"] != m.Status ||
-			query["itemType"] != "" && query["itemType"] != m.ItemType ||
-			query["pointId"] != "" && query["pointId"] != m.PointID ||
-			query["shelterId"] != "" && !hasStop(m.For(actor), query["shelterId"])
-	})
-	return newest(missions, page, func(m domain.Mission) string { return m.UpdatedAt + "#" + m.MissionID }, func(m domain.Mission) domain.Mission {
-		return m.For(actor)
-	}), nil
+	result, err := r.missionPage(ctx, actor, page, query)
+	result.NextCursor = page.cursor(result.NextCursor)
+	return result, err
+}
+
+func (r Reads) authorize(ctx context.Context, actor domain.Actor, m *domain.Mission) error {
+	if actor.User.Role != domain.ShelterManager && !canReadMission(actor, *m) {
+		return repository.ErrNotFound
+	}
+	if err := repository.RestoreDeliveries(ctx, r.Query, actor.Scope, m); err != nil {
+		return err
+	}
+	if !canReadMission(actor, *m) {
+		return repository.ErrNotFound
+	}
+	return nil
 }
 
 func canReadMission(actor domain.Actor, mission domain.Mission) bool {
@@ -156,7 +170,8 @@ func canReadMission(actor domain.Actor, mission domain.Mission) bool {
 }
 
 func hasStop(mission domain.Mission, shelter string) bool {
-	return slices.ContainsFunc(mission.Stops, func(stop domain.Stop) bool { return stop.ShelterID == shelter }) ||
+	return slices.ContainsFunc(mission.ConfirmedDeliveries, func(d domain.ConfirmedDelivery) bool { return d.ShelterID == shelter }) ||
+		slices.ContainsFunc(mission.Stops, func(stop domain.Stop) bool { return stop.ShelterID == shelter }) ||
 		slices.ContainsFunc(mission.PendingReceipts, func(receipt domain.PendingReceipt) bool { return receipt.ShelterID == shelter })
 }
 

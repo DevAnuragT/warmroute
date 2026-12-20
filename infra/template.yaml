@@ -34,6 +34,8 @@ Resources:
     Type: AWS::Cognito::UserPool
     Properties:
       UsernameAttributes: [email]
+      MfaConfiguration: OPTIONAL
+      EnabledMfas: [SOFTWARE_TOKEN_MFA]
       AutoVerifiedAttributes: [email]
       AccountRecoverySetting:
         RecoveryMechanisms:
@@ -67,6 +69,16 @@ Resources:
   HttpApi:
     Type: AWS::Serverless::HttpApi
     Properties:
+      RouteSettings:
+        'POST /v1/lab/runs':
+          ThrottlingBurstLimit: 4
+          ThrottlingRateLimit: 1
+        'POST /v1/lab/runs/{id}/actions':
+          ThrottlingBurstLimit: 6
+          ThrottlingRateLimit: 3
+        'POST /v1/missions/claim':
+          ThrottlingBurstLimit: 15
+          ThrottlingRateLimit: 10
       CorsConfiguration:
         AllowOrigins:
           - !Ref WebOrigin
@@ -333,6 +345,10 @@ Resources:
                 - !GetAtt CommitmentsTable.Arn
                 - !GetAtt ReceiptsTable.Arn
                 - !GetAtt IdempotencyTable.Arn
+            - Sid: ReadMissionCandidates
+              Effect: Allow
+              Action: dynamodb:BatchGetItem
+              Resource: !GetAtt MissionsTable.Arn
             - Sid: QueryPilotCatalog
               Effect: Allow
               Action: dynamodb:Query
@@ -344,6 +360,8 @@ Resources:
                 - !GetAtt DemandsTable.Arn
                 - !GetAtt CommitmentsTable.Arn
                 - !GetAtt MissionsTable.Arn
+                - !Sub '${MissionsTable.Arn}/index/ByVolunteer'
+                - !Sub '${MissionsTable.Arn}/index/ByStatus'
                 - !GetAtt ReceiptsTable.Arn
                 - !GetAtt InventoryEventsTable.Arn
             - Sid: WritePilotMutationRecords
@@ -399,7 +417,9 @@ Resources:
               Effect: Allow
               Action:
                 - dynamodb:DeleteItem
-              Resource: !GetAtt CommitmentsTable.Arn
+              Resource:
+                - !GetAtt CommitmentsTable.Arn
+                - !GetAtt MissionsTable.Arn
       Events:
         SubmitAccess:
           Type: HttpApi
@@ -609,6 +629,13 @@ Resources:
             Path: /v1/missions/{id}/exceptions
             Method: POST
 
+        LabBudget:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/lab/budget
+            Method: GET
+
         CreateLabRun:
           Type: HttpApi
           Properties:
@@ -689,6 +716,10 @@ Resources:
                 - !GetAtt DemandsTable.Arn
                 - !GetAtt MissionsTable.Arn
                 - !GetAtt CommitmentsTable.Arn
+            - Sid: ReadMissionCandidates
+              Effect: Allow
+              Action: dynamodb:BatchGetItem
+              Resource: !GetAtt MissionsTable.Arn
             - Sid: QueryScopedReconciliationState
               Effect: Allow
               Action: dynamodb:Query
@@ -697,6 +728,8 @@ Resources:
                 - !GetAtt DemandsTable.Arn
                 - !GetAtt CommitmentsTable.Arn
                 - !GetAtt MissionsTable.Arn
+                - !Sub '${MissionsTable.Arn}/index/ByVolunteer'
+                - !Sub '${MissionsTable.Arn}/index/ByStatus'
             - Sid: CheckReconciliationInputs
               Effect: Allow
               Action: dynamodb:ConditionCheckItem
@@ -717,7 +750,9 @@ Resources:
             - Sid: ReleaseObsoleteCommitments
               Effect: Allow
               Action: dynamodb:DeleteItem
-              Resource: !GetAtt CommitmentsTable.Arn
+              Resource:
+                - !GetAtt CommitmentsTable.Arn
+                - !GetAtt MissionsTable.Arn
       Events:
         DemandUpdates:
           Type: DynamoDB
@@ -728,6 +763,7 @@ Resources:
             FunctionResponseTypes: [ReportBatchItemFailures]
             MaximumRecordAgeInSeconds: 3600
             MaximumRetryAttempts: 10
+            BisectBatchOnFunctionError: true
         ReservationExpiry:
           Type: Schedule
           Properties:

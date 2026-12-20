@@ -139,7 +139,16 @@ type CustodyException struct {
 	ReportedAt string `json:"reportedAt"`
 }
 
+// ConfirmedDelivery survives removal of an exhausted or rerouted stop.
+// Receipt IDs and per-handover details remain on the paginated receipt ledger.
+type ConfirmedDelivery struct {
+	ShelterID string `json:"shelterId"`
+	Quantity  int64  `json:"quantity"`
+}
+
 type Mission struct {
+	ConfirmedDeliveries []ConfirmedDelivery `json:"confirmedDeliveries,omitempty"`
+	OwnerIndexed        bool                `json:"ownerIndexed,omitempty"`
 	Versioned
 	MissionID           string            `json:"missionId"`
 	VolunteerID         string            `json:"volunteerId"`

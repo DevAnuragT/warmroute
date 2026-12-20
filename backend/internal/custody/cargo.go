@@ -58,6 +58,13 @@ func (tx *receiptTx) receive(ctx context.Context, qty int64, resolve bool) error
 	r.ActualQty, r.UpdatedAt = &qty, tx.now
 	r.Version++
 	tx.next.Receipt = &r
+	if query, ok := tx.store.(repository.Queryer); ok {
+		if err := repository.RestoreDeliveries(ctx, query, tx.actor.Scope, m); err != nil {
+			return err
+		}
+	}
+	m.ConfirmedDeliveries = slices.Clone(m.ConfirmedDeliveries)
+	m.AddDelivery(r.ShelterID, qty)
 	tx.writes = append(tx.writes, replace(tx.receiptKey(r.ReceiptID), r.Version-1, r))
 	if qty == 0 {
 		return nil
@@ -241,6 +248,9 @@ func (tx *receiptTx) moveStock(ctx context.Context, qty int64, returned bool) er
 	tx.writes = append(tx.writes, replace(bk, old.Version, batch))
 	if m.RemainingCargo == 0 {
 		m.Status = domain.Completed
+		if m.OwnerIndexed {
+			tx.writes = append(tx.writes, repository.ReleaseOwner(tx.actor.Scope, *m))
+		}
 		bundle.Status, bundle.UpdatedAt = domain.Completed, tx.now
 		bundle.ByStatusPK = pk + "#" + domain.Completed
 		bundle.Version++

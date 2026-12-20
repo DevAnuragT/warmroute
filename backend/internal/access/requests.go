@@ -135,6 +135,7 @@ func (s Service) Submit(ctx context.Context, claims map[string]string) (Status, 
 		err = s.Store.Transact(ctx, []repository.Write{
 			{Key: key, Action: action, Version: previous, Value: request},
 			{Key: s.memberKey(sub), Action: repository.Create, Value: user},
+			repository.NewMissionGuard(s.Scope, sub),
 		})
 		if err == nil {
 			return Status{Approved}, nil
@@ -271,24 +272,12 @@ func (s Service) Decide(ctx context.Context, actor domain.Actor, sub string, inp
 				if err != nil {
 					return mutation.Change{}, err
 				}
-				// A claim advances the same guard atomically with mission creation.
-				// Read it before the consistent partition scan.
-				var cursor string
-				for {
-					var missions []domain.Mission
-					next, err := s.Query.QueryPage(ctx, repository.Missions, s.Scope, cursor, 100, &missions)
-					if err != nil {
-						return mutation.Change{}, err
-					}
-					for _, mission := range missions {
-						if mission.VolunteerID == sub && (mission.Status == domain.Reserved || mission.Status == domain.InTransit) {
-							return mutation.Change{}, &domain.Problem{Status: 409, Code: "ACTIVE_MISSIONS", Message: "The volunteer must finish or cancel all active missions before promotion."}
-						}
-					}
-					if next == "" {
-						break
-					}
-					cursor = next
+				active, err := repository.HasActiveMission(ctx, s.Store, s.Query, s.Scope, sub, guard)
+				if err != nil {
+					return mutation.Change{}, err
+				}
+				if active {
+					return mutation.Change{}, &domain.Problem{Status: 409, Code: "ACTIVE_MISSIONS", Message: "The volunteer must finish or cancel all active missions before promotion."}
 				}
 				previous := user.Version
 				user.Version++

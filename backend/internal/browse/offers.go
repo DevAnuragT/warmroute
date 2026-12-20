@@ -201,7 +201,14 @@ func readBounded[T any](ctx context.Context, query repository.Queryer, table rep
 		}
 		items = append(items, records...)
 		if len(items) > maxItems {
-			return nil, &domain.Problem{Status: 503, Code: "PILOT_LIMIT", Message: "This workspace is too large for the current offer listing. Select a pickup point or contact the coordinator."}
+			message := "This view exceeds the " + string(table) + " limit. Open the paginated directory or contact the coordinator."
+			if table == repository.Bundles {
+				message = "This offer listing exceeds the bundle limit. Select a pickup point or contact the coordinator."
+			}
+			if table == repository.Batches {
+				message = "This overview exceeds the batch limit. Check inventory by pickup point."
+			}
+			return nil, &domain.Problem{Status: 503, Code: "PILOT_LIMIT", Message: message}
 		}
 		if continuation == "" {
 			return items, nil

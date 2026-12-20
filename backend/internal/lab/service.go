@@ -46,8 +46,33 @@ type run struct {
 }
 
 type runCounter struct {
-	Count   int64 `json:"count"`
-	Version int64 `json:"version"`
+	Starts  []int64 `json:"starts"`
+	Version int64   `json:"version"`
+}
+
+// Legacy lifetime counters have no timestamps. Their version still
+// guards the first rolling-window write, but historical runs never expire.
+func (c *runCounter) prune(now time.Time) {
+	live := c.Starts[:0]
+	for _, t := range c.Starts {
+		if t > now.Add(-time.Hour).Unix() {
+			live = append(live, t)
+		}
+	}
+	c.Starts = live
+}
+
+func (s Service) Budget(ctx context.Context, actor domain.Actor) (map[string]int, error) {
+	if !canUse(actor) {
+		return nil, mutation.Forbidden()
+	}
+	var c runCounter
+	err := s.Store.Get(ctx, ownerKey(actor, "LAB_COUNTER"), &c)
+	if err != nil && !errors.Is(err, repository.ErrNotFound) {
+		return nil, err
+	}
+	c.prune(time.Now())
+	return map[string]int{"remaining": max(0, maxRuns-len(c.Starts)), "limit": maxRuns}, nil
 }
 
 func canUse(actor domain.Actor) bool {
@@ -77,8 +102,10 @@ func (s Service) Create(ctx context.Context, actor domain.Actor, requestID strin
 		if err != nil && !errors.Is(err, repository.ErrNotFound) {
 			return domain.IdempotencyResult{}, err
 		}
-		if counter.Count >= maxRuns {
-			return domain.IdempotencyResult{}, &domain.Problem{Status: 429, Code: "LAB_RUN_LIMIT", Message: "The demo workspace has reached its run limit."}
+		t := time.Now()
+		counter.prune(t)
+		if len(counter.Starts) >= maxRuns {
+			return domain.IdempotencyResult{}, &domain.Problem{Status: 429, Code: "LAB_RUN_LIMIT", Message: "Ten runs in the last hour. Try again when the oldest run leaves that window."}
 		}
 		org, _, _ := strings.Cut(actor.Scope, "#")
 		id := strings.ToLower(rand.Text())
@@ -99,7 +126,7 @@ func (s Service) Create(ctx context.Context, actor domain.Actor, requestID strin
 			change = repository.Create
 		}
 		extra = append(extra, repository.Write{Key: counterKey, Action: change, Version: counter.Version,
-			Value: runCounter{Count: counter.Count + 1, Version: counter.Version + 1}})
+			Value: runCounter{Starts: append(counter.Starts, t.Unix()), Version: counter.Version + 1}})
 		extra = append(extra, extraActors(record.Scope, now)...)
 		err = seed.PilotWithWrites(ctx, s.Store, record.Scope, seed.Subjects{
 			Coordinator: "lab-coordinator", Volunteer: volunteerID(0), SecondVolunteer: volunteerID(1), ShelterManager: "lab-shelter-a",

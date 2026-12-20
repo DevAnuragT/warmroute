@@ -175,6 +175,12 @@ func (a API) Handle(ctx context.Context, req events.APIGatewayV2HTTPRequest) (ou
 		}
 		result, err = a.Custody.HandleReceipt(ctx, actor, req.RouteKey, req.PathParameters["id"],
 			req.PathParameters["receiptId"], requestKey(req.Headers), id, body)
+	case "GET /v1/lab/budget":
+		value, err := a.Lab.Budget(ctx, actor)
+		if err != nil {
+			return failure(id, err), nil
+		}
+		return jsonResponse(200, value), nil
 	case "POST /v1/lab/runs":
 		var input struct{}
 		if !decodeBody(req, &input) {

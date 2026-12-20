@@ -136,6 +136,15 @@ func (s Service) reserveAction(ctx context.Context, actor domain.Actor, record r
 			if err != nil {
 				return actionRecord{}, err
 			}
+			if action == "PICKUP" {
+				evidence, err := s.Get(ctx, actor, record.RunID)
+				if err != nil {
+					return actionRecord{}, err
+				}
+				if evidence.RaceVerdict != "PASSED" {
+					return actionRecord{}, &domain.Problem{Status: 409, Code: "RACE_UNVERIFIED", Message: "The race did not establish exclusive custody. Review the results before proceeding."}
+				}
+			}
 			if requiredStage != "" && requiredStage != snapshot.Stage || action == "RETRY_CLAIM" && snapshot.Mission == nil {
 				// The concurrent writer may already have progressed the
 				// stage, in which case the stored action is authoritative.
@@ -237,6 +246,10 @@ func (s Service) perform(ctx context.Context, record run, request ActionRequest,
 	next, err := s.snapshot(ctx, record)
 	if err != nil {
 		return ActionResponse{}, err
+	}
+	if request.Action == "RACE" {
+		next.RaceAttempts = result.Attempts
+		next.RaceVerdict = raceVerdict(result.Attempts, next)
 	}
 	result.Snapshot = next
 	return result, nil

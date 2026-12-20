@@ -155,10 +155,18 @@ func (r Reads) buildAnalytics(
 	const maxEvents = 2500
 	scanned := 0
 	next := ""
+	// Seek directly to the selected end date in the chronological event key.
+	// Later traffic must not consume an older reporting window's event budget.
+	if endDate != "" {
+		next = endDate + "T~"
+	}
 	for {
 		var records []Event
 		continuation, err := lister.QueryLatest(ctx, repository.InventoryEvents, actor.Scope, next, 100, &records)
 		if err != nil {
+			return Analytics{}, err
+		}
+		if err := r.eventAccess(ctx, actor, records, missionCache); err != nil {
 			return Analytics{}, err
 		}
 		pastStart := false
@@ -179,11 +187,7 @@ func (r Reads) buildAnalytics(
 			if item != "" && event.ItemType != item {
 				continue
 			}
-			visible, err := r.eventVisible(ctx, actor, event, missionCache)
-			if err != nil {
-				return Analytics{}, err
-			}
-			if !visible {
+			if !eventVisible(actor, event, missionCache) {
 				continue
 			}
 			accumulateAnalyticsEvent(&out, itemTotals[event.ItemType], dailyFor, day, event)
@@ -192,6 +196,7 @@ func (r Reads) buildAnalytics(
 			break
 		}
 		if continuation == next {
+			out.Truncated = true
 			break
 		}
 		next = continuation

@@ -78,15 +78,14 @@ func (r Reads) events(ctx context.Context, actor domain.Actor, page pageRequest,
 		if err != nil {
 			return Page[Event]{}, err
 		}
+		if err := r.eventAccess(ctx, actor, records, missionCache); err != nil {
+			return Page[Event]{}, err
+		}
 		for _, event := range records {
 			if item != "" && event.ItemType != item || missionID != "" && event.MissionID != missionID || action != "" && event.Action != action {
 				continue
 			}
-			visible, err := r.eventVisible(ctx, actor, event, missionCache)
-			if err != nil {
-				return Page[Event]{}, err
-			}
-			if visible {
+			if eventVisible(actor, event, missionCache) {
 				if actor.User.Role != domain.Coordinator {
 					event.Exception = nil
 				}
@@ -102,33 +101,42 @@ func (r Reads) events(ctx context.Context, actor domain.Actor, page pageRequest,
 	return view, nil
 }
 
-func (r Reads) eventVisible(ctx context.Context, actor domain.Actor, event Event, cache map[string]bool) (bool, error) {
+// Resolve ownership once per event page, retaining only the access decision
+// for each mission across pages. Shelter access always uses the event itself.
+func (r Reads) eventAccess(ctx context.Context, actor domain.Actor, events []Event, cache map[string]bool) error {
+	if actor.User.Role == domain.ShelterManager || actor.User.Role == domain.Coordinator && len(actor.User.AssignedPointIDs) == 0 {
+		return nil
+	}
+	var ids []string
+	for _, event := range events {
+		if event.MissionID == "" || actor.User.Role == domain.Coordinator && event.PointID != "" {
+			continue
+		}
+		if _, known := cache[event.MissionID]; !known {
+			ids = append(ids, event.MissionID)
+			cache[event.MissionID] = false
+		}
+	}
+	missions, err := repository.ReadMissions(ctx, r.Store, actor.Scope, ids)
+	if err != nil {
+		return err
+	}
+	for id, m := range missions {
+		cache[id] = canReadMission(actor, m)
+	}
+	return nil
+}
+
+func eventVisible(actor domain.Actor, event Event, cache map[string]bool) bool {
 	switch actor.User.Role {
 	case domain.Coordinator:
-		if len(actor.User.AssignedPointIDs) == 0 {
-			return true, nil
-		}
-		if event.PointID != "" {
-			return assigned(actor.User.AssignedPointIDs, event.PointID), nil
+		if len(actor.User.AssignedPointIDs) == 0 || event.PointID != "" {
+			return assigned(actor.User.AssignedPointIDs, event.PointID)
 		}
 	case domain.ShelterManager:
-		return event.ShelterID != "" && slices.Contains(actor.User.AssignedShelterIDs, event.ShelterID), nil
+		return event.ShelterID != "" && slices.Contains(actor.User.AssignedShelterIDs, event.ShelterID)
 	}
-	if event.MissionID == "" {
-		return false, nil
-	}
-	if value, ok := cache[event.MissionID]; ok {
-		return value, nil
-	}
-	var mission domain.Mission
-	err := r.Store.Get(ctx, missionKey(actor.Scope, event.MissionID), &mission)
-	if err == repository.ErrNotFound {
-		cache[event.MissionID] = false
-		return false, nil
-	}
-	canRead := err == nil && canReadMission(actor, mission)
-	cache[event.MissionID] = canRead
-	return canRead, err
+	return cache[event.MissionID]
 }
 
 func missionKey(scope, id string) repository.Key {
@@ -175,32 +183,33 @@ func (r Reads) dashboard(ctx context.Context, actor domain.Actor, query map[stri
 			}
 		}
 	}
-	missions, err := readBounded[domain.Mission](ctx, r.Query, repository.Missions, actor.Scope, 2500)
-	if err != nil {
-		return Dashboard{}, err
-	}
-	for _, mission := range missions {
-		if (mission.Status == domain.Reserved || mission.Status == domain.InTransit) && canReadMission(actor, mission) &&
-			(item == "" || mission.ItemType == item) {
-			result.ActiveMissions = append(result.ActiveMissions, mission.For(actor))
-			if actor.User.Role != domain.ShelterManager && mission.UnassignedQty > 0 {
+	page := pageRequest{limit: 100}
+	for {
+		missions, err := r.missionPage(ctx, actor, page, map[string]string{"itemType": item, "bucket": "active"})
+		if err != nil {
+			return Dashboard{}, err
+		}
+		for _, mission := range missions.Items {
+			result.ActiveMissionCount++
+			result.ActiveMissions = append(result.ActiveMissions, mission)
+			if mission.UnassignedQty > 0 {
 				result.ExceptionCount++
 			}
-			if visible := mission.For(actor).Exception; visible != nil {
+			if mission.Exception != nil {
 				result.ExceptionCount++
 			}
 			for _, pending := range mission.PendingReceipts {
-				if pending.PlanVersion != mission.PlanVersion &&
-					(actor.User.Role != domain.ShelterManager || slices.Contains(actor.User.AssignedShelterIDs, pending.ShelterID)) {
+				if pending.PlanVersion != mission.PlanVersion {
 					result.ExceptionCount++
 				}
 			}
 		}
+		result.ActiveMissions = newest(result.ActiveMissions, pageRequest{limit: 10}, missionOrder, func(m domain.Mission) domain.Mission { return m }).Items
+		if missions.NextCursor == "" {
+			break
+		}
+		page.after = missions.NextCursor
 	}
-	result.ActiveMissionCount = len(result.ActiveMissions)
-	result.ActiveMissions = newest(result.ActiveMissions, pageRequest{limit: 10}, func(m domain.Mission) string {
-		return m.UpdatedAt + "#" + m.MissionID
-	}, func(m domain.Mission) domain.Mission { return m }).Items
 	if actor.User.Role == domain.Coordinator {
 		recent, err := r.events(ctx, actor, pageRequest{limit: 8}, map[string]string{"itemType": item})
 		if err != nil {

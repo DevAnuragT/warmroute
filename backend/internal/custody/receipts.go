@@ -281,6 +281,9 @@ func (tx *receiptTx) prepare(ctx context.Context, input any) (mutation.Change, e
 	var err error
 	switch r := input.(type) {
 	case exception:
+		if tx.actor.User.Role == domain.ShelterManager && r.ReceiptID != "" && tx.receipt.Status != domain.Pending {
+			return mutation.Change{}, conflict("RECEIPT_CLOSED", "This receipt is no longer pending.")
+		}
 		// Publish the newest report on the mission while retaining every
 		// report in the audit. Neither record asserts physical custody.
 		report := &domain.CustodyException{

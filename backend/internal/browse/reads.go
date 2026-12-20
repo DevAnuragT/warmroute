@@ -68,9 +68,18 @@ func (r Reads) Handle(ctx context.Context, actor domain.Actor, route string, que
 			return nil, err
 		}
 		views := Page[ShelterView]{Items: make([]ShelterView, 0, len(shelters.Items)), NextCursor: shelters.NextCursor}
+		var byShelter map[string][]DemandView
+		if actor.User.Role == domain.Coordinator && len(shelters.Items) > 1 {
+			byShelter, err = r.demandPage(ctx, actor.Scope, shelters.Items)
+			if err != nil {
+				return nil, err
+			}
+		}
 		for _, shelter := range shelters.Items {
 			view := ShelterView{Shelter: shelter}
-			if actor.User.Role == domain.Coordinator ||
+			if byShelter != nil {
+				view.Demands = byShelter[shelter.ShelterID]
+			} else if actor.User.Role == domain.Coordinator ||
 				actor.User.Role == domain.ShelterManager && slices.Contains(actor.User.AssignedShelterIDs, shelter.ShelterID) {
 				view.Demands, err = r.shelterDemands(ctx, actor.Scope, shelter.ShelterID)
 				if err != nil {
@@ -94,6 +103,37 @@ func (r Reads) Handle(ctx context.Context, actor domain.Actor, route string, que
 		return r.offers(ctx, actor, page, query)
 	default:
 		return nil, &domain.Problem{Status: 404, Code: "NOT_FOUND", Message: "The requested route was not found."}
+	}
+}
+
+// The directory and demand keys are ordered by shelter ID. Start just before
+// the first requested demand and stop after the page's last shelter. Only
+// coordinators can see demand for every shelter on a directory page.
+func (r Reads) demandPage(ctx context.Context, scope string, shelters []domain.Shelter) (map[string][]DemandView, error) {
+	byShelter := make(map[string][]DemandView, len(shelters))
+	for _, s := range shelters {
+		byShelter[s.ShelterID] = nil
+	}
+	cursor := shelters[0].ShelterID + "#"
+	last := shelters[len(shelters)-1].ShelterID + "#" + domain.Jacket
+	for {
+		var rows []domain.Demand
+		next, err := r.Query.QueryPage(ctx, repository.Demands, scope, cursor, int32(2*len(shelters)), &rows)
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range rows {
+			if _, ok := byShelter[d.ShelterID]; ok && (d.ItemType == domain.Blanket || d.ItemType == domain.Jacket) {
+				byShelter[d.ShelterID] = append(byShelter[d.ShelterID], DemandView{Demand: d, UncoveredNeed: uncovered(d)})
+			}
+		}
+		if next == "" || next >= last {
+			return byShelter, nil
+		}
+		if next <= cursor {
+			return nil, repository.ErrConflict
+		}
+		cursor = next
 	}
 }
 

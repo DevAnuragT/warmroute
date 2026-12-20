@@ -34,6 +34,9 @@ func (s Service) Pickup(ctx context.Context, actor domain.Actor, missionID, key,
 			if mission.Status != domain.Reserved {
 				return mutation.Change{}, conflict("INVALID_TRANSITION", "Only a reserved mission can be picked up.")
 			}
+			if mission.ExpiresAt != "" && mission.ExpiresAt <= now {
+				return mutation.Change{}, conflict("RESERVATION_EXPIRED", "The pickup deadline has passed. Refresh to find another offer.")
+			}
 			if mission.AcknowledgedVersion != mission.PlanVersion {
 				return mutation.Change{}, stalePlan(mission.PlanVersion)
 			}
@@ -138,10 +141,12 @@ func (s Service) preparePickup(ctx context.Context, scope string, before domain.
 	bundle.Status, bundle.ByStatusPK = domain.InTransit, pointPartition+"#"+domain.InTransit
 	bundle.Version++
 	bundle.UpdatedAt = now
+	pickup := replace(missionKey(scope, before.MissionID), before.Version, after)
+	pickup.RequireUnexpiredReservation = before.ExpiresAt != ""
 	return mutation.Change{
 		Status: 200, Response: after.Public(),
 		Writes: []repository.Write{
-			replace(missionKey(scope, before.MissionID), before.Version, after), replace(batchKey, batch.Version, nextBatch),
+			pickup, replace(batchKey, batch.Version, nextBatch),
 			replace(bundleKey, bundle.Version-1, bundle), check(pointKey, point.Version), check(shelterKey, shelter.Version),
 			check(demandKey, demand.Version), check(commitKey, commitment.Version),
 		},

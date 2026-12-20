@@ -164,7 +164,7 @@ func TestAccessRequests(t *testing.T) {
 	// Active volunteer missions block promotion until resolved.
 	missionKey := repository.Key{Table: repository.Missions, PK: scope, SK: "mission_1"}
 	activeMission := domain.Mission{Versioned: domain.Versioned{Version: 1}, MissionID: "mission_1", VolunteerID: "applicant", Status: domain.Reserved}
-	if err := store.Transact(ctx, []repository.Write{{Key: missionKey, Action: repository.Create, Value: activeMission}}); err != nil {
+	if err := store.Transact(ctx, []repository.Write{{Key: missionKey, Action: repository.Create, Value: activeMission}, repository.ClaimOwner(scope, activeMission)}); err != nil {
 		t.Fatal(err)
 	}
 	approveV2 := `{"decision":"APPROVE","version":2,"shelterId":"shelter_1"}`

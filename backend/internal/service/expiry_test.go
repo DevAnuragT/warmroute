@@ -102,3 +102,35 @@ func TestClaimSetsExpiryAndExpireScopeReleasesOnlyOverdueReservedMissions(t *tes
 		t.Fatalf("expected 0 on repeat sweep, got %d err=%v", n, err)
 	}
 }
+
+func TestPickupDeadlineAndIndependentExpiryFailures(t *testing.T) {
+	store, volunteer := fixture(t)
+	reservations := Reservations{Store: store}
+	claim, err := reservations.Claim(t.Context(), volunteer, offer, requestID, "trace")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m domain.Mission
+	if err := json.Unmarshal([]byte(claim.Response), &m); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	m.ExpiresAt = domain.SortTime(now)
+	k := key(repository.Missions, scope, m.MissionID)
+	store.rows[k] = m
+	_, err = (custody.Service{Store: store}).Pickup(t.Context(), volunteer, m.MissionID, requestID, "trace", []byte(`{"expectedVersion":1}`))
+	if p, ok := err.(*domain.Problem); !ok || p.Code != "RESERVATION_EXPIRED" || p.Status != 409 || store.writes != 1 {
+		t.Fatalf("overdue pickup before sweep: %v writes=%d", err, store.writes)
+	}
+	if n, err := reservations.ExpireScope(t.Context(), scope, store, now.Add(-time.Nanosecond), "earlier"); err != nil || n != 0 {
+		t.Fatalf("early release %d %v", n, err)
+	}
+	// This broken reservation sorts before generated IDs. The valid reservation
+	// must still release at equality and the failure must be returned for retry.
+	bad := domain.Mission{MissionID: "-broken", Status: domain.Reserved, ExpiresAt: m.ExpiresAt}
+	store.rows[key(repository.Missions, scope, bad.MissionID)] = bad
+	n, err := reservations.ExpireScope(t.Context(), scope, store, now, "deadline")
+	if n != 1 || err == nil || store.rows[k].(domain.Mission).Status != domain.Cancelled {
+		t.Fatalf("expired=%d err=%v", n, err)
+	}
+}

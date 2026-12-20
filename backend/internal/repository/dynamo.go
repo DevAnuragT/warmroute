@@ -7,6 +7,9 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
+
+	"warmroute/backend/internal/domain"
 
 	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
@@ -128,6 +131,13 @@ func (d *Dynamo) transactionItem(w Write) (types.TransactWriteItem, error) {
 			return types.TransactWriteItem{}, errors.New("write record is empty")
 		}
 		item["pk"], item["sk"] = key["pk"], key["sk"]
+		if w.RequireUnexpiredReservation {
+			// Re-sample server time after the optimistic reads, at transaction construction.
+			condition += " AND #status = :reserved AND #expiry > :cutoff"
+			names["#status"], names["#expiry"] = "status", "expiresAt"
+			values[":reserved"] = &types.AttributeValueMemberS{Value: domain.Reserved}
+			values[":cutoff"] = &types.AttributeValueMemberS{Value: domain.SortTime(time.Now())}
+		}
 		if w.Action == Create {
 			condition, names, values = "attribute_not_exists(pk)", nil, nil
 		}

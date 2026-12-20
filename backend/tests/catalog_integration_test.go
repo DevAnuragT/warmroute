@@ -63,6 +63,15 @@ func TestCatalogOffersAndShelterClosure(t *testing.T) {
 	expectCode(t, request(editDemand, people.ShelterManager, seed.PrimaryShelterID, demandBody, 17), 409, "STALE_VERSION")
 	occupancy := `{"itemType":"BLANKET","outstandingNeed":40,"urgency":"HIGH","expectedVersion":2,"expectedShelterVersion":1,"occupancy":23}`
 	decodeResponse[domain.Demand](t, request(editDemand, people.ShelterManager, seed.PrimaryShelterID, occupancy, 25), 200)
+	directory := decodeResponse[browse.Page[browse.ShelterView]](t, request("GET /v1/shelters", people.Coordinator, "", "", 19), 200)
+	if len(directory.Items) != 2 {
+		t.Fatalf("directory: %+v", directory)
+	}
+	for _, shelter := range directory.Items {
+		if len(shelter.Demands) != 2 || shelter.Demands[0].ShelterID != shelter.ShelterID || shelter.Demands[0].ItemType != domain.Blanket || shelter.Demands[1].ItemType != domain.Jacket {
+			t.Fatalf("batched demands: %+v", shelter)
+		}
+	}
 	shelters := decodeResponse[browse.Page[browse.ShelterView]](t, request("GET /v1/shelters", people.ShelterManager, "", "", 18), 200)
 	for _, shelter := range shelters.Items {
 		if expected := shelter.ShelterID == seed.PrimaryShelterID; (len(shelter.Demands) > 0) != expected ||

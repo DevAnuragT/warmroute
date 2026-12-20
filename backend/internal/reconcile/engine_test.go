@@ -258,3 +258,39 @@ func TestCoordinatorReassignAndReplay(t *testing.T) {
 		t.Fatal(m)
 	}
 }
+
+func TestCapacityLookaheadWithinUrgency(t *testing.T) {
+	tx := change{m: domain.Mission{ItemType: domain.Blanket}}
+	var targets []target
+	for _, id := range []string{"a", "b", "c", "d", "e", "f"} {
+		targets = append(targets, target{shelter: domain.Shelter{Versioned: v1, ShelterID: id, Open: true}, demand: domain.Demand{Versioned: v1, ShelterID: id, ItemType: domain.Blanket, OutstandingNeed: 1, ReconcileStatus: domain.Ready, Urgency: "HIGH"}})
+	}
+	targets[5].demand.OutstandingNeed = 40
+	got := tx.chooseStops(targets, 40)
+	if len(got) != 5 || got[4].shelter.ShelterID != "f" || got[0].shelter.ShelterID != "a" {
+		t.Fatal(got)
+	}
+	targets[5].demand.Urgency = "LOW"
+	if got := tx.chooseStops(targets, 40); len(got) != 5 || got[4].shelter.ShelterID != "e" {
+		t.Fatal(got)
+	}
+}
+
+func TestMultipleTransitCommitmentsKeepVerifiedSuffix(t *testing.T) {
+	s, e := fixture()
+	s.location("source", "HIGH", 3, 30, 0)
+	s.location("dest", "HIGH", 27, 0, 1)
+	for _, id := range []string{"b", "c"} {
+		m := s.rows[missionKey("a")].(domain.Mission)
+		m.MissionID = id
+		s.rows[missionKey(id)] = m
+		s.rows[commitmentKey("source", id)] = domain.Commitment{Versioned: v1, MissionID: id, PlanVersion: 1, RemainingQty: 10}
+	}
+	d, err := e.Run(t.Context(), scope, "source", domain.Blanket, "multi")
+	if err != nil || d.Committed != 3 || d.ReconcileStatus != domain.Ready || len(s.events) != 3 {
+		t.Fatal(d, err, s.events)
+	}
+	if s.rows[demandKey("dest")].(domain.Demand).Committed != 27 {
+		t.Fatal("misallocated destination")
+	}
+}

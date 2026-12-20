@@ -131,21 +131,22 @@ func (s Reservations) replay(ctx context.Context, k repository.Key, hash string,
 func (tx *reservation) commit(ctx context.Context, action, correlationID string, resultKey repository.Key, hash string) (domain.IdempotencyResult, error) {
 	scope := tx.actor.Scope
 	m := tx.mission
-	m.ByVolunteerPK, m.ByVolunteerSK, m.ByStatusPK, m.ByStatusSK = "", "", "", ""
-	response, err := json.Marshal(m)
+	response, err := json.Marshal(m.Public())
 	if err != nil {
 		return domain.IdempotencyResult{}, err
 	}
-	m.ByVolunteerPK, m.ByStatusPK = scope+"#"+m.VolunteerID, scope+"#"+m.Status
-	m.ByVolunteerSK = m.UpdatedAt + "#" + m.MissionID
-	m.ByStatusSK = m.ByVolunteerSK
+	m.SetIndexes(scope)
 	missionKey := key(repository.Missions, scope, m.MissionID)
 	b, batch, demand := tx.bundle, tx.batch, tx.demand
 	status, delta := 201, b.Quantity
 	if m.Status == domain.Reserved {
 		b.Status, b.MissionID = domain.Reserved, m.MissionID
-		tx.writes = append(tx.writes, create(missionKey, m))
+		m.OwnerIndexed = true
+		tx.writes = append(tx.writes, create(missionKey, m), repository.ClaimOwner(scope, m))
 	} else {
+		if m.OwnerIndexed {
+			tx.writes = append(tx.writes, repository.ReleaseOwner(scope, m))
+		}
 		status, delta = 200, -b.Quantity
 		b.Status, b.MissionID = domain.Available, ""
 		tx.writes = append(tx.writes, replace(missionKey, m, m.Version-1))
