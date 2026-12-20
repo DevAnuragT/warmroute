@@ -1,5 +1,34 @@
 # WarmRoute progress
 
+## Submission preparation · 20 December 2026
+
+- Added the [submission writeup](docs/SUBMISSION.md), [AWS architecture](docs/ARCHITECTURE.md) and [security guidance](SECURITY.md). Kept raw recordings, scripts, signup details and unredacted audit exports outside the public tree.
+- Retained earlier demo evidence as historical examples. The [release verification](docs/demo/audit-release/README.md) separates real pilot transactions on demo stock from isolated Lab runs.
+- Rechecked 40 Go tests with the race detector and DynamoDB Local, 45 Flutter tests, Go vet, Flutter analysis and SAM lint. The two direct AWS suites stayed disabled. The Go vulnerability scan returned no findings on the updated source or either rebuilt Lambda binary.
+- Raised the Go minimum to 1.26.12 after dependency review. Deployment of the rebuilt binaries remains separate. Pending team tasks include uploading the final video and submitting the form.
+
+## Audit remediation · 19 December 2026
+
+- **High priority** — D1, D4, R1 and R2. Confirmed allocations persist per shelter, with receipt-based reads for older missions. New queries use existing indexes as hints and authorize strongly read mission records. The scheduled worker now revisits pending demand from the configured pilot partition, giving expiry its own time budget. Current state is authoritative even after a discarded stream event.
+- **Concurrency** — D3, R3, R5, R8 and R9. Enforce pickup deadlines at transition and transaction construction. Expiry targets reserved candidates. New active-owner records share the domain transaction. Reconciliation batches reads and uses a version-bound selection cache. Same-urgency allocation considers remaining stop capacity before choosing a nearer destination. Interrupted Lab steps retain their lease and resume with deterministic sub-operation keys.
+- **Client** — D2, D5, D6, D8, D10, D11, R4 and R7. Separate access and server errors from connectivity, keep cached history navigable, distinguish covered demand, paginate lists, stagger polling, improve keyboard controls and localize receipt actions.
+- **Lab and account controls** — D7, D9, D12 and R6. Require exclusive winner evidence, show completed stop quantities, limit Lab creation to 10 per owner per rolling hour, cap burst traffic and offer authenticator enrollment to privileged users. Preserve direct volunteer enrollment.
+- **Deployed** — CloudFormation warmroute-pilot reached UPDATE_COMPLETE. Amplify main job 19 succeeded. Served JavaScript, HTML and icon font matched release bytes. ARM64 release 2002 installed on emulator-5554. Hindi signup checked with ARTEMIS and at 200% text size, original font scale restored.
+- **Regression checks** — 40 Go tests passed with the race detector and DynamoDB Local. This includes a 2,501-mission archive, both managers after a split, a 100-way claim race (1 success, 99 conflicts), duplicate stream processing, failure isolation, and interruption before saving each Lab action result. Go vet, SAM lint and build, Flutter analysis, 45 Flutter tests and release builds passed. Two opt-in direct AWS load/lifecycle suites skipped to avoid extra writes.
+- **Live verification** — run `zyymzjvi3evbzzs6j4epm4yqdy` [race](docs/demo/audit-release/stage1.png) returned 201 in 106 ms and BUNDLE_TAKEN in 135 ms. [Plan v2](docs/demo/audit-release/stage4.png) allocated 10 and 30. [Replay](docs/demo/audit-release/stage6.png) matched, with identical event history and 10 available, 40 delivered. Verified legacy pilot history separately via API and browser. [AIIMS](docs/demo/audit-release/shelter-detail.png) saw only 10 and [Safdarjung](docs/demo/audit-release/shelter2-detail.png) saw only 30. No pilot stock was moved. [Volunteer preview](docs/demo/audit-release/volunteer.png) no longer implies unreported stock is zero.
+- **Authenticator check · 20 December** — a temporary shelter manager enrolled via the published Profile QR, then completed a fresh sign-in using a new authenticator code. Verified deletion of all four temporary Cognito accounts and their pilot memberships. [Release notes and verification evidence](docs/demo/audit-release/README.md).
+- **Operational limits** — index discovery may briefly lag. Base records still govern authorization and conditional changes. Pre-index promotion checks retain a strong legacy fallback. Scheduled demand recovery covers the pilot partition, not disposable Lab runs. No paid alarm, separate dead-letter queue, forced MFA, production load certification or external notification service was added.
+
+## Live split delivery · 19 December 2026
+
+- [Receipt verification](docs/demo/audit-release/README.md). Completed the live demo pickup and manual handovers of 10 to AIIMS and 30 to Safdarjung. Both demands reached zero. Removed all three temporary accounts.
+- Local Flutter change returns managers to overview after a confirmed receipt and hides the obsolete plan notice on completion. Superseded by the deployed audit release above.
+
+## Live three-role walkthrough · 18 December 2026
+
+- Verified live shelter-manager approval, AIIMS assignment and role refresh. Isolated Lab run `wia4bhl74vlrj6mc7bprszik23` split 40 into 10 and 30, completed both deliveries and passed replay and conservation checks. Pilot stock untouched. Removed all four temporary identities and their records. The review event and Lab history remain.
+- Amplify jobs 17 and 18 removed the empty retry section and irrelevant zero quantity on role decisions. Verified both in Chrome and matched the final release checksum. Flutter analysis and all 45 tests passed.
+
 ## Pilot deployment · 18 December 2026
 
 - Published release `db36463` to the existing AWS stack and Amplify main job 16. Confirmed the live web checksum and [signup screen](docs/demo/delhi-after-dark/signup.png).

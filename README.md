@@ -1,100 +1,106 @@
 # WarmRoute
 
-WarmRoute coordinates winter relief inventory, shelter demand and volunteer missions in a simulated South Delhi network. The [product requirements](docs/PRD.md), [UI blueprint](docs/UI_BLUEPRINT.md) and [technical specification](docs/TECHNICAL_SPEC.md) define the MVP. See [progress](PROGRESS.md) for the current milestone and [foundation contract](docs/FOUNDATION_CONTRACT.md) for concrete storage and API decisions.
+WarmRoute coordinates winter relief across collection points, shelters and volunteers in a simulated South Delhi network. It connects verified shelter demand to available bundles and tracks physical custody through delivery.
 
-## Verify the foundation locally
+Families travelling for treatment may need a warm place to stay near the hospital. WarmRoute helps a relief team answer a practical question. If one shelter receives another donation while a volunteer is on the road, where should the remaining blankets go?
 
-Use Go 1.26.3 or newer. From `backend/`:
+**Blanket Run** · In our [recorded pilot](docs/demo/audit-release/README.md), one pickup of 40 became two confirmed deliveries of 10 and 30. The remaining 10 of the original 50 stayed at Green Park.
+
+<p align="center">
+  <img src="docs/demo/delhi-after-dark/volunteer-map-view.png" width="26%" alt="Volunteer map showing collection points and shelter needs">
+  <img src="docs/demo/delhi-after-dark/volunteer-plan-updated.png" width="26%" alt="Volunteer reviewing a changed delivery plan">
+  <img src="docs/demo/delhi-after-dark/volunteer-completed-thank-you.png" width="26%" alt="Completed volunteer mission">
+</p>
+
+These [interface examples](docs/demo/delhi-after-dark/README.md) use simulated data. For AWS results, see the [claim race](docs/demo/audit-release/stage1.png) and [replay](docs/demo/audit-release/stage6.png).
+
+## The experience
+
+- **Volunteer** — discover offers, reserve a bundle, confirm pickup, acknowledge revised plans and propose handover.
+- **Shelter manager** — update demand and confirm deliveries with a single-use QR code or authorized manual fallback.
+- **Coordinator** — manage inventory and assignments, review exceptions and access requests, and inspect impact analytics.
+- **Operations Lab** — run an isolated claim race and demand change, then follow reconciliation, acknowledgement and delivery without changing pilot stock.
+
+The client supports English and Hindi, light and dark themes, proximity views and read-only cached data when offline. The map opens external directions. Weather is optional context and does not determine dispatch.
+
+## Explore the project
+
+- [Submission guide](docs/SUBMISSION.md) — judging walkthrough and evidence
+- [Architecture](docs/ARCHITECTURE.md) — AWS components, transactions and isolation
+- [Security](SECURITY.md) — access boundaries and configuration
+- [Technical specification](docs/TECHNICAL_SPEC.md) and [product requirements](docs/PRD.md)
+- [API and storage contract](docs/FOUNDATION_CONTRACT.md)
+
+## Run locally
+
+Requirements include Go 1.26.12 or newer and Flutter with Dart 3.11.5 or newer. The client needs a configured Cognito pool and API for live workflows.
 
 ```sh
+cd backend
 go test -race ./...
 go vet ./...
 ```
 
-The DynamoDB integration suite is opt-in. Download [DynamoDB Local](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/DynamoDBLocal.DownloadingAndRunning.html) and run it from the extracted directory with Java 17 or newer:
+For real DynamoDB transaction integration tests, start [DynamoDB Local](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/DynamoDBLocal.DownloadingAndRunning.html) with Java 17 or newer from its extracted directory.
 
 ```sh
 java -Djava.library.path=./DynamoDBLocal_lib -jar DynamoDBLocal.jar -inMemory -sharedDb -port 18821 -disableTelemetry
 ```
 
-From `backend/`, run:
+Then from `backend/` in another terminal:
 
 ```sh
 WARMROUTE_DYNAMODB_LOCAL_PORT=18821 go test -race -count=1 -v ./tests
 ```
 
-The suite creates and removes uniquely named local tables and uses dummy credentials. It passes mocked API Gateway claims to the actual Lambda handler and runs the reservation transactions through the AWS SDK against DynamoDB Local.
+The suite uses uniquely named local tables and dummy credentials. It exercises concurrent claims, custody transitions and stream reconciliation.
 
-## Volunteer signup and elevated role requests
+From `app/`:
 
-Choose **Create an account**, enter a name, email and a password of at least eight characters with uppercase and lowercase letters, a number and a symbol, then enter the six-digit verification code sent by Cognito (`no-reply@verificationemail.com` when using Cognito's built-in email sender). After email OTP verification, signing in enrolls the user directly as an active `VOLUNTEER` via `POST /v1/access-requests`.
+```sh
+flutter pub get
+flutter analyze
+flutter test
+```
 
-Volunteers who also manage a shelter can request `SHELTER_MANAGER` promotion from **Profile** (`POST /v1/access-requests/shelter-manager`). An existing coordinator opens **Approvals**, selects the assigned shelter, and approves (once the volunteer has no active `RESERVED`/`IN_TRANSIT` missions) or denies while preserving volunteer access. Coordinators remain provisioned separately.
+To run against your own provisioned backend, set the following shell variables to your public Cognito pool ID, public app client ID and HTTPS API base URL ending in `/v1`.
 
-Deploy the updated SAM stack before publishing the client. The pilot uses Cognito's default code email and sender. The verification screen includes spam-folder guidance. [API contract](docs/FOUNDATION_CONTRACT.md)
+```sh
+flutter run -d chrome \
+  --dart-define=COGNITO_USER_POOL_ID="$COGNITO_USER_POOL_ID" \
+  --dart-define=COGNITO_CLIENT_ID="$COGNITO_CLIENT_ID" \
+  --dart-define=API_BASE_URL="$API_BASE_URL"
+```
 
-## Build and provision the pilot
+Use `flutter devices` to select an Android device instead. Never put AWS credentials or client secrets in the app.
 
-From the project root, build with the AWS SAM CLI:
+## Provision a pilot
+
+From the repository root, validate and build with AWS SAM CLI.
 
 ```sh
 sam validate --lint --template-file infra/template.yaml
 sam build --template-file infra/template.yaml
 ```
 
-Provision the template only in the approved AWS account and region. Set `PilotScope` to the isolated demo `orgId#workspaceId`, set `WebOrigin` to the exact client origin, and review the API concurrency parameter. The template provides the Cognito user pool and app client, HTTP API, arm64 Lambda and DynamoDB tables. The reconciliation Lambda consumes the demand stream with bounded partial-batch retries. Pending demand also remains visible for coordinator repair.
+Deploy only to an AWS account and region you are authorized to use. Supply `PilotScope` in `orgId#workspaceId` form and `WebOrigin` as the exact browser origin. Review concurrency settings and AWS costs before deployment. The stack creates Cognito, API Gateway, Lambda, DynamoDB, an EventBridge schedule and log groups.
 
-Create four demo Cognito identities in the stack's user pool. Use the stack resource list to set the eleven `TABLE_*` variables to the corresponding physical table names in [Foundation contract](docs/FOUNDATION_CONTRACT.md). Set the AWS SDK region and use an operator identity authorized to seed the demo tables. From `backend/`:
+Provision four Cognito identities for the coordinator, two volunteers and shelter manager. Configure the eleven `TABLE_*` variables from the stack resources as listed in the [contract](docs/FOUNDATION_CONTRACT.md), plus the AWS SDK region and an authorized operator identity. From `backend/`, seed an empty scope using their Cognito subject IDs.
 
 ```sh
-go run ./cmd/seed -scope 'south-delhi#demo' \
+go run ./cmd/seed -scope "$PILOT_SCOPE" \
   -coordinator "$COORDINATOR_SUB" -volunteer-a "$VOLUNTEER_A_SUB" \
   -volunteer-b "$VOLUNTEER_B_SUB" -shelter-manager "$SHELTER_MANAGER_SUB"
 ```
 
-Use the configured `PilotScope` for `-scope`. The seed transaction initializes 50 blankets in 40- and 10-blanket bundles, two shelter demands and four scoped memberships. It fails atomically if a seed record already exists.
+The seed creates 50 blankets in two bundles and two shelter demands. It fails atomically if a seed record already exists. Coordinators are provisioned separately. New users can verify their email and enroll as volunteers, then request shelter-manager access for coordinator approval.
 
-Use a Cognito access token for `GET /v1/me`. The volunteer claim body is `{"pointId":"green-park","bundleId":"blankets-40","shelterId":"aiims-demo","expectedBundleVersion":1}`. Cancel a reserved mission through `POST /v1/missions/{id}/cancel` using its current `expectedVersion`. Supply a UUID `Idempotency-Key` for either write and reuse it with the same payload when retrying.
+For web hosting, [the build script](infra/build-amplify-web.sh) accepts the same three public configuration values. Configure the exact origin on the stack and use the [SPA rewrite rules](infra/amplify-rewrites.json) for deep links.
 
-## Run the Operations Lab
+## Scope and limits
 
-A seeded demo coordinator has Lab access. In the web client, open **Lab**, start a
-run and run the claim race. Confirm pickup, then reduce the first shelter's
-need to 10. The worker must change the plan before acknowledgement appears.
-Acknowledge, confirm shelter delivery, then replay the winning claim. The
-activity and integrity panels show the recorded outcomes. A run uses its own
-workspace and temporary service actors. Its transactions leave the pilot's
-stock unchanged.
+This is a simulated relief pilot. The Lab has a rolling limit of ten runs per coordinator per hour and uses separate workspace records and service actors. Unpicked reservations expire through a scheduled worker. Foreground alerts use polling, and offline access is read-only. Privileged users can enroll an authenticator. Email-verified volunteers can claim shared demo stock, so use synthetic data only. Cloud deployment and live sign-in require your own configured environment.
 
-The DynamoDB Local suite exercises that sequence through the API handler. It
-reads the actual demand change from DynamoDB Streams, delivers it to the
-worker handler twice and verifies the 10/30 split, acknowledgement, full
-delivery, replay and isolation. It also races 100 independent volunteers for
-one bundle and races pickup against pre-pickup cancellation.
+## Credits
 
-## Implemented P1/P2 extensions
-
-- **`F14` Network proximity map & external navigation**: Volunteer Map tab (`/volunteer/map`), straight-line proximity leg (`routeDistanceKm` & reference-origin `?lat=&lng=`), Coordinator optional `lat`/`lng` coordinate editing on points & shelters, spatial marker canvas with list-first fallback when coordinates are absent, and 1-tap external Google Maps directions via `url_launcher` (no external tile server/key required).
-- **`F15` Foreground mission & custody alerts**: Role-aware foreground alert banner in `AppShell` surfaced from 10-second foreground polling (`/missions`) for unacknowledged revised plans (`VOLUNTEER`), pending handover confirmations (`SHELTER_MANAGER`), and mission exceptions/unassigned cargo (`COORDINATOR`), fetching mission details on tap (zero paid push broker).
-- **`F16` Reservation expiry**: Unpicked claims expire after `DefaultReservationTTL` (`30m`) via conditional transactions driven by the EventBridge `ReservationExpiry` `rate(5 minutes)` schedule (`WarmRouteReconcileFunction`) without relying on DynamoDB TTL.
-- **`F17` Hindi localization & Dark Mode**: Language (`English` / `हिन्दी`) and Appearance (`Light` / `Dark`) toggles on Profile with persisted preferences.
-- **`F18` Scoped offline read-only cache**: Read snapshots cached per `(pool, client, api, orgId, workspaceId, role, userId)` in secure storage, cleared on sign-out, displaying `Offline — read only` with write actions disabled when stale/offline.
-- **`F19` QR handover verification**: Single-use, 15-minute SHA-256 handover tokens generated on receipt proposal (`POST /v1/missions/{id}/receipts`), rotatable via `POST /v1/missions/{id}/receipts/{receiptId}/qr`, verified atomically on confirmation alongside authorized `MANUAL_FALLBACK`.
-- **`F20` Timestamped weather context**: Optional keyless South Delhi weather context banner (`WeatherContextBanner` using Open-Meteo in `app/lib/core/weather.dart`) with source attribution, UTC timestamp, English/Hindi labels, graceful offline hiding, and explicit notice that dispatch follows shelter demand rather than weather estimates.
-- **`F21` Impact analytics**: Role-scoped aggregations from committed events and shelter demand (`GET /v1/analytics` and `GET /v1/dashboard`) filtered by `itemType`, `startDate`, and `endDate` (`YYYY-MM-DD`), reporting delivered/returned/claimed totals and uncovered need with zero inferred beneficiaries.
-
-## Deployed pilot & release evidence
-
-The pilot stack (`warmroute-pilot`) is deployed in `ap-south-1`:
-- Web client (Amplify Hosting `d2hz0rru7x63hc`): `https://main.d2hz0rru7x63hc.amplifyapp.com`
-- SAM builds both Linux ARM64 Go functions (`provided.al2023`) and [infra/build-amplify-web.sh](infra/build-amplify-web.sh) builds the Flutter web application with `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID`, and `API_BASE_URL` (ending in `/v1`).
-- Set `WebOrigin` on the SAM stack to the deployed web origin and keep a [SPA 200 rewrite](https://docs.aws.amazon.com/amplify/latest/userguide/redirect-rewrite-examples.html) for deep links. Use [infra/amplify-rewrites.json](infra/amplify-rewrites.json) to rewrite only extensionless paths. Verify that `/assets/fonts/MaterialIcons-Regular.otf` returns a font and that `.wasm` requests return WebAssembly.
-
-The cloud reservation and feature gates are opt-in and run against existing tables in an isolated `audit_` workspace. With approved test access and the eleven `TABLE_*` environment variables set, run from `backend/`:
-
-```sh
-WARMROUTE_VERIFY_AWS=1 WARMROUTE_VERIFY_AWS_SCOPE="south-delhi#audit_$(date +%s)" \
-  go test -race -count=1 -v ./tests -run '^TestAWS(ReservationRace|FeatureLifecycle)$'
-```
-
-Use a fresh `audit_` workspace for every run. These gates retain their audit evidence in the test stack and exercise real DynamoDB transactions across race claims, reservation expiry, QR handover verification, and `F21` analytics. Gateway JWT verification, Cognito sign-in for all three roles, Lambda stream delivery in the Lab, CORS preflight checks, and measured foreground polling latencies are documented in [PROGRESS.md](PROGRESS.md).
+Built for [Winter Hacks](https://www.wemakedevs.org/aws/winter) with Flutter, Go and AWS. See the [Flutter dependencies](app/pubspec.yaml), [locked versions](app/pubspec.lock) and [Go modules](backend/go.mod) for the libraries used. Optional weather data comes from [Open-Meteo](https://open-meteo.com/). [The submission writeup](docs/SUBMISSION.md) includes the reporting behind the project and AI tool disclosure.

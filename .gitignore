@@ -6,3 +6,33 @@ app/.dart_tool/
 app/build/
 
 .amplify-cache/
+
+# Local machine, build settings and private credentials
+.DS_Store
+.kilo/
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+**/key.properties
+**/samconfig.toml
+**/defines.json
+**/credentials.json
+**/users.json
+*.har
+*.log
+*.apk
+*.aab
+
+# Private team recordings, review exports and editing workspace
+/final/
+/docs/audit/
+/docs/FINAL_AUDIT.md
+/docs/demo/live-review/
+/docs/demo/split-review/
+/docs/demo/FINAL_DEMO.md
+/docs/demo/TEAM_SCRIPT.md
+/docs/demo/Team-*
+/docs/demo/WarmRoute*
+/docs/demo/live-*.mp4
